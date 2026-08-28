@@ -1,0 +1,414 @@
+using System.Text.Json;
+
+namespace RocketAgent.Core;
+
+/// <summary>
+/// The one core behind both surfaces of SPEC §11 — the read operations themselves, with no MCP
+/// and no CLI in sight. Cache first, then a freshness check (SPEC §6); every answer carries the
+/// freshness of the rooms it was built from, per room and never per answer.
+/// </summary>
+public sealed class ReadOperations
+{
+    private readonly IRoomStore _rooms;
+    private readonly IMessageStore _messages;
+    private readonly RoomReader _reader;
+    private readonly IRocketServer _server;
+
+    /// <summary>
+    /// The attachment half of SPEC §8, behind <c>get_file</c>. <c>null</c> on a core assembled
+    /// without it — the operation then refuses instead of answering with a path to nothing.
+    /// </summary>
+    private readonly FileSync? _files;
+
+    /// <summary>
+    /// The <c>agent_runs</c> half of SPEC §11, behind <c>list_runs</c> and <c>get_run</c>.
+    /// <c>null</c> on a core assembled without it — the operations then refuse instead of
+    /// answering with an empty list, which an agent would read as "the watcher did nothing".
+    /// </summary>
+    private readonly IRunStore? _runs;
+
+    public ReadOperations(
+        IRoomStore rooms,
+        IMessageStore messages,
+        RoomReader reader,
+        IRocketServer server)
+        : this(rooms, messages, reader, server, files: null)
+    {
+    }
+
+    /// <summary>
+    /// The same core with the file operation of SPEC §11 on it. Additive on purpose: a reader
+    /// that never asks for an attachment needs neither the <c>files</c> table nor a data root.
+    /// </summary>
+    public ReadOperations(
+        IRoomStore rooms,
+        IMessageStore messages,
+        RoomReader reader,
+        IRocketServer server,
+        FileSync? files)
+        : this(rooms, messages, reader, server, files, runs: null)
+    {
+    }
+
+    /// <summary>
+    /// The same core with the run-reading half of SPEC §11 on it — <c>list_runs</c> and
+    /// <c>get_run</c>. Additive like the file half above.
+    /// </summary>
+    public ReadOperations(
+        IRoomStore rooms,
+        IMessageStore messages,
+        RoomReader reader,
+        IRocketServer server,
+        FileSync? files,
+        IRunStore? runs)
+    {
+        _rooms = rooms;
+        _messages = messages;
+        _reader = reader;
+        _server = server;
+        _files = files;
+        _runs = runs;
+    }
+
+    /// <summary>
+    /// <c>list_runs(since?, category?, status?)</c> — the results of the watcher's work, and the
+    /// digest itself: SPEC §11 makes <c>list_runs(category='digest', since=…)</c> the whole
+    /// delivery mechanism, so there is no second one to build. Every filter is optional and they
+    /// narrow together; the lines come back oldest first, as <c>idx_runs_started</c> orders them.
+    /// </summary>
+    public IReadOnlyList<AgentRun> ListRuns(
+        DateTimeOffset? since = null,
+        string? category = null,
+        RunStatus? status = null) =>
+        Runs().All()
+            .Where(run => since is null || run.StartedAt >= since)
+            .Where(run => category is null || string.Equals(run.Category, category, StringComparison.Ordinal))
+            .Where(run => status is null || run.Status == status)
+            .ToList();
+
+    /// <summary>
+    /// <c>get_run(id)</c> — one run whole, <c>report</c> included, which is the only place the
+    /// classifier's own words survive (SPEC §10, §11). An id with no row behind it is a refusal
+    /// and never an empty answer.
+    /// </summary>
+    public AgentRun GetRun(long id) => Runs().Find(id) ?? throw new UnknownRunException(id);
+
+    /// <summary>
+    /// The <c>agent_runs</c> half, or a refusal saying it is not there. Never an empty list
+    /// instead: an agent would read that as "the watcher did nothing" and act on the silence
+    /// (SPEC §11).
+    /// </summary>
+    private IRunStore Runs() =>
+        _runs ?? throw new InvalidOperationException(
+            "this core was assembled without the agent_runs half of SPEC §4, "
+            + "list_runs and get_run cannot be served");
+
+    /// <summary>
+    /// <c>get_file(file_id)</c> — the path to the local file, downloading it when there is none
+    /// (SPEC §8, §11). Delegated whole to <see cref="FileSync"/>, the one place the rules of
+    /// SPEC §8 live: a second copy here would be a second answer to "is this file on disk".
+    /// </summary>
+    public Task<string> GetFileAsync(string fileId, CancellationToken cancellationToken = default) =>
+        (_files ?? throw new InvalidOperationException(
+            "this core was assembled without the file half of SPEC §8, get_file cannot be served"))
+        .EnsureLocalAsync(fileId, cancellationToken);
+
+    /// <summary>
+    /// <c>list_rooms</c> — navigation and triage (SPEC §11): the display name, kind, depth,
+    /// attention, the bounds of guaranteed coverage and the number of messages <b>in cache</b>,
+    /// one line per room. It reads no messages and asks the server for nothing: triage runs
+    /// before the download, and a read here would pull in the history of exactly the rooms the
+    /// user has not decided to read yet.
+    /// </summary>
+    public IReadOnlyList<RoomListEntry> ListRooms() =>
+        _rooms.All()
+            .Select(room => new RoomListEntry
+            {
+                RoomId = room.Id,
+
+                // SPEC §4, §12.18: the display name is the one the human triages by; the slug
+                // stands in only for a room the server gave no fname for.
+                Name = room.Fname ?? room.Name ?? room.Id,
+                Kind = room.Kind,
+                Depth = room.Depth,
+                Attention = room.Attention,
+
+                // SPEC §4, §6: the lower bound is synced_from and never MIN(ts) — the oldest
+                // cached message says nothing about what was never downloaded.
+                CoverageFrom = room.SyncedFrom,
+
+                // And the upper bound is MAX(ts), which is why the table has no synced_to.
+                CoverageTo = _messages.MaxTs(room.Id),
+                CachedMessages = _messages.CountForRoom(room.Id),
+            })
+            .ToList();
+
+    /// <summary>
+    /// <c>get_history(room, limit)</c> — the tail of a room (SPEC §6, §11). Answers from cache
+    /// inside the deduplication window, catches the tail up outside it, never touches the server
+    /// for a room with <see cref="RoomAttention.Ignore"/>, and refuses a room the watcher has
+    /// not seen.
+    /// </summary>
+    public Task<RoomTranscript> GetHistoryAsync(
+        string roomId,
+        int limit,
+        CancellationToken cancellationToken = default) =>
+
+        // Delegated whole: the cache-first order of SPEC §6 has exactly one implementation, and
+        // a second one here would be a second place for the freshness window to drift.
+        _reader.GetHistoryAsync(roomId, limit, cancellationToken);
+
+    /// <summary>
+    /// <c>get_history(room, limit, from, to)</c> — a range, answered out of the cache alone. The
+    /// answer still carries the coverage bounds, otherwise "nobody wrote in that range" would be
+    /// indistinguishable from "we never downloaded it" (SPEC §11).
+    /// </summary>
+    public Task<RoomTranscript> GetRangeAsync(
+        string roomId,
+        DateTimeOffset from,
+        DateTimeOffset to,
+        int limit,
+        CancellationToken cancellationToken = default)
+    {
+        var room = _rooms.Find(roomId) ?? throw new UnknownRoomException(roomId);
+
+        // SPEC §6: only the tail is ever fetched, so a closed window is answered from the cache
+        // even when the room is stale — catching the tail up could add nothing to a range that
+        // ended days ago, and the coverage bounds below say what the cache does not hold.
+        var inRange = _messages.ForRoom(roomId)
+            .Where(message => message.Ts >= from && message.Ts <= to)
+            .ToList();
+
+        return Task.FromResult(new RoomTranscript
+        {
+            RoomId = roomId,
+            RoomName = room.Fname ?? room.Name,
+            Kind = room.Kind,
+            Messages = inRange.TakeLast(limit).ToList(),
+            AsOf = room.CheckedAt,
+            Source = TranscriptSource.Cache,
+            CoverageFrom = room.SyncedFrom,
+
+            // SPEC §4, §11: the upper bound is the room's MAX(ts) and not the end of the
+            // requested range, so an empty range inside covered history reads as "nothing was
+            // written" rather than as "not downloaded".
+            CoverageTo = _messages.MaxTs(roomId),
+        });
+    }
+
+    /// <summary>
+    /// <c>get_thread(tmid)</c> — the root of a thread and its replies (SPEC §11). The room is
+    /// derived from the root, and the read then follows the same order as a read of that room
+    /// (SPEC §6): inside the deduplication window the cache is the answer, outside it the tail
+    /// is caught up first. A root that is not in the cache is refused, never answered with an
+    /// empty thread.
+    /// </summary>
+    public async Task<RoomTranscript> GetThreadAsync(
+        string tmid,
+        CancellationToken cancellationToken = default)
+    {
+        // SPEC §6, §11: the caller names a tmid and nothing else, so the room comes off the root
+        // itself. With no root there is no room to check the freshness of and no tail to catch
+        // up — a refusal, because an empty transcript would read as "the thread has no replies".
+        var root = _messages.Find(tmid) ?? throw new UnknownThreadRootException(tmid);
+
+        // Delegated whole, exactly as get_history is: a thread is a read of the room its root
+        // sits in, and a second freshness path here would be a second place for the window of
+        // SPEC §6 to drift. The limit is the room's own — the thread is cut out afterwards, and
+        // cutting the room first could drop replies older than its tail.
+        var room = await _reader.GetHistoryAsync(root.RoomId, int.MaxValue, cancellationToken);
+
+        return room with
+        {
+            // The root is one of the messages of the thread and not only the key to them
+            // (SPEC §11); a room message belonging to no thread is not.
+            Messages = room.Messages
+                .Where(message => message.Id == tmid || message.Tmid == tmid)
+                .ToList(),
+        };
+    }
+
+    /// <summary>
+    /// <c>search_messages(query, room?, limit)</c> over the cache (SPEC §4, §11). Case folding is
+    /// .NET's, deleted messages stay in the answer with their mark, and freshness comes one entry
+    /// per room the hits belong to.
+    /// </summary>
+    public Task<SearchResult> SearchMessagesAsync(
+        string query,
+        string? roomId,
+        int limit,
+        CancellationToken cancellationToken = default)
+    {
+        if (roomId is not null && _rooms.Find(roomId) is null)
+        {
+            throw new UnknownRoomException(roomId);
+        }
+
+        var hits = _messages.Search(query, roomId, limit);
+
+        return Task.FromResult(new SearchResult
+        {
+            Messages = hits,
+
+            // SPEC §11: one entry per room the answer touched. A search walks many rooms, and a
+            // single as_of for such an answer would lie about the stalest of them.
+            Rooms = hits
+                .Select(message => message.RoomId)
+                .Distinct(StringComparer.Ordinal)
+                .Select(room => Freshness(room, TranscriptSource.Cache))
+                .ToList(),
+        });
+    }
+
+    /// <summary>
+    /// <c>resolve_message(url_or_id)</c> in the order of SPEC §7: the cache by <c>_id</c>, then a
+    /// quoting message's <c>attachments[].message_link</c>, then one <c>chat.getMessage</c>, and a
+    /// refusal naming both possibilities when that answers 400.
+    /// </summary>
+    public async Task<ResolvedMessage> ResolveMessageAsync(
+        string urlOrId,
+        CancellationToken cancellationToken = default)
+    {
+        var messageId = MessageIdOf(urlOrId);
+
+        // SPEC §7, step 1.
+        if (_messages.Find(messageId) is { } cached)
+        {
+            return new ResolvedMessage
+            {
+                MessageId = messageId,
+                RoomId = cached.RoomId,
+                Author = cached.Author,
+                Ts = cached.Ts,
+                Text = cached.Text,
+                From = ResolvedFrom.Cache,
+                Freshness = Freshness(cached.RoomId, TranscriptSource.Cache),
+            };
+        }
+
+        // SPEC §7, step 2: the text travels inside the quoting message, which is what the
+        // official client shows and what makes a link into an inaccessible room readable at all.
+        if (_messages.FindQuoting(messageId) is { } quoting
+            && ReadQuote(quoting, messageId) is { } quote)
+        {
+            return new ResolvedMessage
+            {
+                MessageId = messageId,
+
+                // SPEC §11: the room the text came from is the room the quote was published in,
+                // and that is deliberately not the room the link points at.
+                RoomId = quoting.RoomId,
+                Author = quote.Author,
+                Ts = quote.Ts,
+                Text = quote.Text,
+                From = ResolvedFrom.Quote,
+                Freshness = Freshness(quoting.RoomId, TranscriptSource.Cache),
+            };
+        }
+
+        try
+        {
+            // SPEC §7, step 3: one request, on the chance that the room is ours and the message
+            // simply has not been downloaded.
+            var message = await _server.GetMessageAsync(messageId, cancellationToken);
+
+            return new ResolvedMessage
+            {
+                MessageId = messageId,
+                RoomId = message.RoomId,
+                Author = message.Author,
+                Ts = message.Ts,
+                Text = message.Text,
+                From = ResolvedFrom.Server,
+                Freshness = Freshness(message.RoomId, TranscriptSource.Server),
+            };
+        }
+        catch (RocketRequestFailed failure) when (failure.Status == 400)
+        {
+            // SPEC §7, step 4: a room we have no access to and an id that never existed both
+            // answer 400, and only the errorType the server saw separates them — so the refusal
+            // names both cases and guesses at neither.
+            throw new MessageUnavailableException(messageId);
+        }
+    }
+
+    /// <summary>
+    /// Freshness of one room out of the cache. Costs no request: <c>checked_at</c>,
+    /// <c>synced_from</c> and <c>MAX(ts)</c> are all already stored (SPEC §6).
+    /// </summary>
+    private RoomFreshness Freshness(string roomId, TranscriptSource source)
+    {
+        var room = _rooms.Find(roomId);
+
+        return new RoomFreshness
+        {
+            RoomId = roomId,
+            AsOf = room?.CheckedAt,
+            Source = source,
+            CoverageFrom = room?.SyncedFrom,
+            CoverageTo = _messages.MaxTs(roomId),
+        };
+    }
+
+    /// <summary>
+    /// The operation takes a link or a bare id (SPEC §11), and a Rocket.Chat link carries the
+    /// message in <c>?msg=</c>. Anything without that parameter is already an id.
+    /// </summary>
+    private static string MessageIdOf(string urlOrId)
+    {
+        const string marker = "msg=";
+        var at = urlOrId.IndexOf(marker, StringComparison.Ordinal);
+        if (at < 0)
+        {
+            return urlOrId;
+        }
+
+        var value = urlOrId[(at + marker.Length)..];
+        var end = value.IndexOf('&', StringComparison.Ordinal);
+        return end < 0 ? value : value[..end];
+    }
+
+    /// <summary>
+    /// The quoted message out of the quoting one's <c>attachments[]</c> (SPEC §7). Read from
+    /// <c>raw</c>, because that is the only place an attachment exists (SPEC §4). Returns
+    /// <c>null</c> when the attachment carries no author or no text — then there is nothing to
+    /// answer with and the walk goes on to <c>chat.getMessage</c>.
+    /// </summary>
+    private static (string Author, DateTimeOffset Ts, string Text)? ReadQuote(
+        CachedMessage quoting,
+        string messageId)
+    {
+        using var document = JsonDocument.Parse(quoting.Raw);
+        if (!document.RootElement.TryGetProperty("attachments", out var attachments)
+            || attachments.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+
+        foreach (var attachment in attachments.EnumerateArray())
+        {
+            if (Text(attachment, "message_link") is not { } link
+                || !link.EndsWith($"msg={messageId}", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (Text(attachment, "author_name") is not { } author || Text(attachment, "text") is not { } text)
+            {
+                continue;
+            }
+
+            // The attachment's ts is the quoted message's own; without it the only honest
+            // fallback is the moment the quote itself was published.
+            var ts = Text(attachment, "ts") is { } stamp ? RocketTime.ParseIso(stamp) : quoting.Ts;
+            return (author, ts, text);
+        }
+
+        return null;
+    }
+
+    private static string? Text(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
+}

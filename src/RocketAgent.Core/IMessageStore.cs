@@ -1,0 +1,46 @@
+namespace RocketAgent.Core;
+
+/// <summary>Access to the <c>messages</c> table (SPEC §4).</summary>
+public interface IMessageStore
+{
+    CachedMessage? Find(string messageId);
+
+    /// <summary>All cached rows of a room, ordered oldest to newest.</summary>
+    IReadOnlyList<CachedMessage> ForRoom(string roomId);
+
+    void Upsert(CachedMessage message);
+
+    /// <summary>
+    /// Sets <c>deleted = 1</c>, keeping the text. Does nothing when the row is absent —
+    /// <c>deleted[]</c> carries no text to build one from (SPEC §6).
+    /// </summary>
+    void MarkDeleted(string messageId);
+
+    /// <summary>
+    /// How many rows the room has cached. Its own member and not <c>ForRoom(id).Count</c>:
+    /// <c>list_rooms</c> asks it for every room, and materialising the rows to count them would
+    /// pull the whole cache into memory — 600 thousand messages over 188 rooms by the measurement
+    /// of SPEC §12.10.
+    /// </summary>
+    int CountForRoom(string roomId);
+
+    /// <summary>
+    /// <c>MAX(ts)</c> of the room — the upper bound of guaranteed coverage, which is why no
+    /// <c>synced_to</c> column exists (SPEC §4, §6, §11). <c>null</c> when nothing is cached.
+    /// </summary>
+    DateTimeOffset? MaxTs(string roomId);
+
+    /// <summary>
+    /// The cached message that quoted <paramref name="messageId"/> — the one whose
+    /// <c>attachments[].message_link</c> names that id (SPEC §7, step 2). Searched over
+    /// <c>raw</c> and not over a column of its own: on a personal volume a scan is cheaper than
+    /// another index per attachment. <c>null</c> when nobody quoted it.
+    /// </summary>
+    CachedMessage? FindQuoting(string messageId);
+
+    /// <summary>
+    /// Substring search over <c>messages.text</c>, case-insensitive including Cyrillic
+    /// (SPEC §4, §11). No full-text index: <c>LIKE</c> over the personal volume is enough.
+    /// </summary>
+    IReadOnlyList<CachedMessage> Search(string query, string? roomId, int limit);
+}

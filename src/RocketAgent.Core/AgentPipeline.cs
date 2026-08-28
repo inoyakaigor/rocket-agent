@@ -1,0 +1,422 @@
+using System.Globalization;
+
+namespace RocketAgent.Core;
+
+/// <summary>
+/// Classification and the two agent steps of SPEC §10, plus step 7 of the watcher loop that
+/// feeds them (SPEC §9).
+///
+/// Two steps and not one, because the split is the permission control: the classifier only names
+/// a category, and the executor — the only half that does anything outward — runs only for the
+/// modes that allow it.
+/// </summary>
+public sealed class AgentPipeline : IAgentQueue
+{
+    private readonly IRunStore _runs;
+    private readonly IRoomStore _rooms;
+    private readonly IMessageStore _messages;
+    private readonly IAgentRunner _runner;
+    private readonly IClock _clock;
+    private readonly AgentSettings _settings;
+    private readonly ILogSink _log;
+    private readonly WatcherSettings _watcher;
+
+    public AgentPipeline(
+        IRunStore runs,
+        IRoomStore rooms,
+        IMessageStore messages,
+        IAgentRunner runner,
+        IClock clock,
+        AgentSettings settings,
+        ILogSink log)
+        : this(runs, rooms, messages, runner, clock, settings, log, new WatcherSettings())
+    {
+    }
+
+    /// <summary>
+    /// The same pipeline with the <c>[watcher]</c> numbers the summary of SPEC §10 hangs on —
+    /// <c>digest_hours</c> and <c>digest_max</c>. Additive on purpose: the personal run of SPEC
+    /// §9 needs neither, and a caller that only queues messages should not have to hand over a
+    /// period it never consults.
+    /// </summary>
+    public AgentPipeline(
+        IRunStore runs,
+        IRoomStore rooms,
+        IMessageStore messages,
+        IAgentRunner runner,
+        IClock clock,
+        AgentSettings settings,
+        ILogSink log,
+        WatcherSettings watcher)
+    {
+        _runs = runs;
+        _rooms = rooms;
+        _messages = messages;
+        _runner = runner;
+        _clock = clock;
+        _settings = settings;
+        _log = log;
+        _watcher = watcher;
+    }
+
+    /// <summary>
+    /// Step 7 of SPEC §9: only a message whose mark is <see cref="MentionsMeState.Personal"/>
+    /// goes into the classification queue, and it enters as <see cref="RunStatus.Pending"/>.
+    /// Everything else returns <c>null</c> and no row — <see cref="MentionsMeState.Everyone"/>
+    /// belongs to the room's digest run (SPEC §10) and raising an agent per announcement per
+    /// channel is exactly the noise the three states exist to avoid.
+    ///
+    /// The row is written before anything is known about the message, and <c>category</c> is
+    /// <c>NOT NULL</c> (SPEC §4), so a queued run carries <see cref="AgentCategory.Unclassified"/>
+    /// with no mode until the classifier names something else. SPEC §10 does not spell this out;
+    /// the alternative — an empty string — would be a second way of saying "no category" in a
+    /// column that already has one.
+    /// </summary>
+    public AgentRun? Enqueue(CachedMessage message)
+    {
+        if (message.MentionsMe != MentionsMeState.Personal)
+        {
+            return null;
+        }
+
+        // SPEC §10: one run per message. Queueing the same _id again hands back the run that is
+        // already there — otherwise a restart of the watcher over an unfinished queue would
+        // double the work and the reports. Asked of the whole table rather than of an index of
+        // its own: SPEC §4 allows no column that is not needed right now, and the queue of one
+        // person is not a volume a scan can be felt on.
+        var existing = _runs.All()
+            .FirstOrDefault(run => string.Equals(run.SubjectId, message.Id, StringComparison.Ordinal));
+
+        if (existing is not null)
+        {
+            return existing;
+        }
+
+        return _runs.Add(new AgentRun
+        {
+            Id = 0,
+            SubjectId = message.Id,
+            Category = AgentCategory.Unclassified,
+            Mode = null,
+            Status = RunStatus.Pending,
+            StartedAt = _clock.UtcNow,
+        });
+    }
+
+    /// <summary>
+    /// Both steps of SPEC §10 over one queued run. The row turns
+    /// <see cref="RunStatus.Running"/> when the classifier actually starts — the split from
+    /// <see cref="RunStatus.Pending"/> exists so that after a crash it is visible what was
+    /// queued and never looked at.
+    ///
+    /// Then, by the mode of the named category: <c>execute</c> and <c>ask</c> start the executor
+    /// and end <see cref="RunStatus.Done"/> and <see cref="RunStatus.WaitingUser"/>;
+    /// <c>notify</c> and <c>digest</c> start nothing and end <see cref="RunStatus.Done"/>; a name
+    /// outside the list or an explicit <c>unclassified</c> ends
+    /// <see cref="RunStatus.WaitingUser"/> with <c>category = 'unclassified'</c> and no mode. A
+    /// failure of either step ends <see cref="RunStatus.Failed"/> with the error text in the
+    /// report.
+    /// </summary>
+    public async Task<AgentRun> RunAsync(AgentRun queued, CancellationToken cancellationToken = default)
+    {
+        // SPEC §10: running is written before the call and not after it, because the whole point
+        // of the two states is what a crash leaves behind — a row still saying pending must mean
+        // nobody ever looked at the message.
+        var run = queued with { Status = RunStatus.Running };
+        _runs.Save(run);
+
+        var message = _messages.Find(queued.SubjectId);
+        if (message is null)
+        {
+            return Finish(run, RunStatus.Failed, $"message '{queued.SubjectId}' is not in the cache");
+        }
+
+        var room = _rooms.Find(message.RoomId);
+        if (room is null)
+        {
+            return Finish(run, RunStatus.Failed, $"room '{message.RoomId}' is not in the cache");
+        }
+
+        ClassifierVerdict verdict;
+        try
+        {
+            verdict = await _runner.ClassifyAsync(
+                new ClassifierRequest
+                {
+                    Command = _settings.Classifier,
+                    Message = message,
+                    Room = room,
+
+                    // SPEC §10: a reply without its root is one line out of a conversation the
+                    // classifier cannot see. A root that is not cached stays null rather than
+                    // being fetched — the queue does not go to the server (SPEC §6).
+                    ThreadRoot = message.Tmid is null ? null : _messages.Find(message.Tmid),
+                    Categories = _settings.Categories,
+                },
+                cancellationToken);
+        }
+        catch (Exception failure) when (!cancellationToken.IsCancellationRequested)
+        {
+            return Failed(run, "classifier", failure);
+        }
+
+        // SPEC §10: a name outside settings.ini and the word `unclassified` are one case —
+        // neither names a category we have, so neither can be acted on. The list itself is left
+        // exactly as the file wrote it: a new category is added by the user, after an explicit
+        // question, and a client that invented them as it went would grow a policy nobody
+        // approved — `execute` among the modes it could hand itself.
+        var category = string.Equals(verdict.Category, AgentCategory.Unclassified, StringComparison.Ordinal)
+            ? null
+            : _settings.Categories.FirstOrDefault(known =>
+                string.Equals(known.Name, verdict.Category, StringComparison.Ordinal));
+
+        if (category is null)
+        {
+            _log.Write(
+                LogLevel.Info,
+                $"run {run.Id} on message {message.Id}: classifier named '{verdict.Category}', "
+                + "which is not a category of settings.ini — waiting for the user");
+
+            // SPEC §4: mode stays NULL. Filling it with anything, notify included, would claim a
+            // decision that was never made.
+            return Finish(
+                run with { Category = AgentCategory.Unclassified, Mode = null },
+                RunStatus.WaitingUser,
+                verdict.Reason);
+        }
+
+        run = run with { Category = category.Name, Mode = CategoryModes.ToRaw(category.Mode) };
+
+        if (category.Mode is CategoryMode.Notify or CategoryMode.Digest)
+        {
+            // SPEC §10: no executor at all, and the run still closes as done rather than hanging
+            // because nothing was started. The classifier's own explanation is what goes into the
+            // report — SPEC §11 makes list_runs(category='digest') the digest itself, so an empty
+            // report here would be an empty digest.
+            return Finish(run, RunStatus.Done, verdict.Reason);
+        }
+
+        string report;
+        try
+        {
+            report = await _runner.ExecuteAsync(
+                new ExecutorRequest
+                {
+                    Command = _settings.Executor,
+                    Message = message,
+                    Category = category,
+                },
+                cancellationToken);
+        }
+        catch (Exception failure) when (!cancellationToken.IsCancellationRequested)
+        {
+            return Failed(run, "executor", failure);
+        }
+
+        // SPEC §10: `execute` finishes the job and ends done; `ask` gathered context and said
+        // what is wanted from the human, so it ends waiting for him.
+        return Finish(
+            run,
+            category.Mode == CategoryMode.Execute ? RunStatus.Done : RunStatus.WaitingUser,
+            report);
+    }
+
+    /// <summary>
+    /// Every run still sitting in the queue, one after another. Deliberately not part of
+    /// <see cref="Enqueue"/> and not part of the watcher tick: SPEC §9 asks the tick for the
+    /// queueing alone, and a tick that also carried the runs out would tie the poll interval to
+    /// however long an agent takes.
+    /// </summary>
+    public async Task RunPendingAsync(CancellationToken cancellationToken = default)
+    {
+        // Materialised first: RunAsync writes to the same store the query reads.
+        var queued = _runs.All().Where(run => run.Status == RunStatus.Pending).ToList();
+
+        foreach (var run in queued)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            await RunAsync(run, cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// The second reason a run exists (SPEC §10): once per <c>digest_hours</c>, one run over
+    /// every room with <see cref="RoomAttention.Digest"/> that saw new messages in the period.
+    ///
+    /// One run per <b>room</b> and not per message — a single machine channel would otherwise
+    /// cost tens of thousands of calls a day. <see cref="RoomAttention.Mentions"/> and
+    /// <see cref="RoomAttention.Ignore"/> get no summary at all: there only what is addressed to
+    /// the user matters, and "what went on in general" is not wanted even in a digest.
+    ///
+    /// The batch is cut to <c>digest_max</c>, and the cut is stated in the report together with
+    /// how many the period actually held — shortening a summary in silence is a lie about its
+    /// completeness.
+    /// </summary>
+    public async Task<IReadOnlyList<AgentRun>> RunDigestsAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var now = _clock.UtcNow;
+        var periodStart = now.AddHours(-_watcher.DigestHours);
+        var finished = new List<AgentRun>();
+
+        // Materialised before the first run is written, because the loop below writes into the
+        // same store the check for an earlier pass reads.
+        var already = _runs.All();
+
+        foreach (var room in _rooms.All().Where(room => room.Attention == RoomAttention.Digest))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            // SPEC §10: once per digest_hours per room. A watcher polling every minute walks
+            // this loop every minute, and without the check each pass would be a fresh run over
+            // the same period — the per-message arithmetic the summary exists to avoid.
+            if (already.Any(run =>
+                string.Equals(run.SubjectId, room.Id, StringComparison.Ordinal)
+                && run.StartedAt >= periodStart))
+            {
+                continue;
+            }
+
+            // SPEC §10: the summary is raised by new messages and not by the clock alone —
+            // otherwise a quiet room would pay for a report saying nothing happened, once a
+            // period, forever. Everyone-mentions are in the batch: SPEC §9 keeps them out of the
+            // personal queue precisely so they land here instead (§10).
+            var accumulated = _messages.ForRoom(room.Id)
+                .Where(message => message.Ts >= periodStart)
+                .ToList();
+
+            if (accumulated.Count == 0)
+            {
+                continue;
+            }
+
+            // SPEC §10, §11: cut from the old end, like an overflowing answer of the client —
+            // for "what went on" the recent end is the part being asked about.
+            var batch = accumulated.TakeLast(_watcher.DigestMax).ToList();
+
+            var run = _runs.Add(new AgentRun
+            {
+                Id = 0,
+
+                // SPEC §10: a digest run names the room it covers where a personal one names its
+                // message, and both live in subject_id (SPEC §4).
+                SubjectId = room.Id,
+
+                // Nothing is classified yet and category is NOT NULL (SPEC §4), so the row opens
+                // as unclassified with no mode, exactly as a queued personal run does.
+                Category = AgentCategory.Unclassified,
+                Mode = null,
+
+                // No pending here: the run is not queued and then picked up later, it starts in
+                // this call, and pending would say a crash left it unlooked-at (SPEC §10).
+                Status = RunStatus.Running,
+                StartedAt = now,
+            });
+
+            finished.Add(await DigestAsync(run, room, batch, accumulated.Count, cancellationToken));
+        }
+
+        return finished;
+    }
+
+    /// <summary>
+    /// Step 1 over one room's batch, and step 2 never (SPEC §10): the summary is a report of what
+    /// happened, not an instruction, and acting on a heap of other people's messages at once is
+    /// wrong even when one of them reads like a task. So whatever category comes back, the
+    /// executor stays unstarted.
+    /// </summary>
+    private async Task<AgentRun> DigestAsync(
+        AgentRun run,
+        Room room,
+        IReadOnlyList<CachedMessage> batch,
+        int accumulated,
+        CancellationToken cancellationToken)
+    {
+        ClassifierVerdict verdict;
+        try
+        {
+            verdict = await _runner.ClassifyDigestAsync(
+                new DigestRequest
+                {
+                    Command = _settings.Classifier,
+                    Room = room,
+                    Messages = batch,
+                    AccumulatedMessages = accumulated,
+                    Categories = _settings.Categories,
+                },
+                cancellationToken);
+        }
+        catch (Exception failure) when (!cancellationToken.IsCancellationRequested)
+        {
+            return Failed(run, "digest classifier", failure);
+        }
+
+        var report = Announced(verdict.Reason, batch.Count, accumulated);
+
+        var category = string.Equals(verdict.Category, AgentCategory.Unclassified, StringComparison.Ordinal)
+            ? null
+            : _settings.Categories.FirstOrDefault(known =>
+                string.Equals(known.Name, verdict.Category, StringComparison.Ordinal));
+
+        if (category is null)
+        {
+            _log.Write(
+                LogLevel.Info,
+                $"digest run {run.Id} on room {room.Id}: classifier named '{verdict.Category}', "
+                + "which is not a category of settings.ini — waiting for the user");
+
+            // SPEC §4, §10: the same landing as an unrecognised category on a personal run —
+            // mode stays NULL, because no decision was made to record.
+            return Finish(
+                run with { Category = AgentCategory.Unclassified, Mode = null },
+                RunStatus.WaitingUser,
+                report);
+        }
+
+        // The mode is the category's own, as settings.ini writes it (SPEC §3, §4). It says what
+        // the category means and not what was carried out: SPEC §10 forbids the executor on a
+        // digest run whichever mode that turns out to be.
+        return Finish(
+            run with { Category = category.Name, Mode = CategoryModes.ToRaw(category.Mode) },
+            RunStatus.Done,
+            report);
+    }
+
+    /// <summary>
+    /// SPEC §10: a cut batch says so in the report — «молча укоротить сводку значит соврать о
+    /// полноте», and the report is what a human reads through
+    /// <c>list_runs(category='digest')</c> (SPEC §11). An uncut one announces nothing, or every
+    /// summary would carry a line about a ceiling it never came near.
+    /// </summary>
+    private static string Announced(string reason, int shown, int accumulated) =>
+        shown >= accumulated
+            ? reason
+            : $"{reason}\n\n# в сводку вошло {shown.ToString(CultureInfo.InvariantCulture)} сообщений "
+                + $"из {accumulated.ToString(CultureInfo.InvariantCulture)} за период; "
+                + "пачка обрезана по digest_max со старого края";
+
+    /// <summary>
+    /// SPEC §10: a failure of either step is <c>failed</c> with the error text in the report. The
+    /// text is the load-bearing part — a failed run with an empty report is indistinguishable
+    /// from every other way a message can go unanswered, and the row is the only place that
+    /// difference survives.
+    /// </summary>
+    private AgentRun Failed(AgentRun run, string step, Exception failure)
+    {
+        _log.Write(LogLevel.Error, $"run {run.Id}: {step} failed — {failure.Message}");
+        return Finish(run, RunStatus.Failed, failure.Message);
+    }
+
+    private AgentRun Finish(AgentRun run, RunStatus status, string? report)
+    {
+        var finished = run with
+        {
+            Status = status,
+            Report = report,
+            FinishedAt = _clock.UtcNow,
+        };
+
+        _runs.Save(finished);
+        return finished;
+    }
+}

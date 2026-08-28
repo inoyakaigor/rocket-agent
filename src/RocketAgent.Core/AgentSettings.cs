@@ -1,0 +1,139 @@
+namespace RocketAgent.Core;
+
+/// <summary>
+/// The two parts of <c>settings.ini</c> the agent step lives on (SPEC §3): the <c>[agent]</c>
+/// section with the two commands, and every <c>[category.*]</c> section.
+///
+/// Read apart from the reader settings on purpose — these sections belong to the watcher, and the
+/// reader has no business knowing how a run is started (SPEC §1, §3).
+/// </summary>
+public sealed record AgentSettings
+{
+    /// <summary>The prefix of a category's section header — <c>[category.action]</c>.</summary>
+    private const string CategoryPrefix = "category.";
+
+    /// <summary><c>[agent] classifier</c> — step 1 of SPEC §10.</summary>
+    public required string Classifier { get; init; }
+
+    /// <summary><c>[agent] executor</c> — step 2 of SPEC §10.</summary>
+    public required string Executor { get; init; }
+
+    /// <summary>
+    /// Every <c>[category.*]</c> of the file, in the order it was written in. The whole list goes
+    /// into the classifier prompt — name plus description (SPEC §10).
+    /// </summary>
+    public required IReadOnlyList<AgentCategory> Categories { get; init; }
+
+    /// <summary>
+    /// Parses the sections above out of <c>settings.ini</c>. An unknown <c>mode</c> and a
+    /// category without a <c>description</c> are both refusals: a quiet default would leave a
+    /// category that either does the wrong thing or cannot be told apart by the classifier, and
+    /// neither mistake shows up anywhere near the file that caused it (SPEC §3).
+    /// </summary>
+    public static AgentSettings Read(string path)
+    {
+        if (!File.Exists(path))
+        {
+            throw new CacheUnavailableException(
+                $"settings file '{path}' is missing — the watcher writes the layout of SPEC §2");
+        }
+
+        var sections = Parse(path);
+
+        // SPEC §10: the [agent] section is required, exactly like the token. Working quietly
+        // "without agents" would switch off half of what this client is for, and nothing in the
+        // running system would say so.
+        var agent = sections
+            .FirstOrDefault(section => section.Name.Equals("agent", StringComparison.OrdinalIgnoreCase))
+            .Values
+            ?? throw new CacheUnavailableException(
+                $"settings.ini '{path}' has no [agent] section — the watcher does not start "
+                + "without the classifier and the executor (SPEC §3, §10)");
+
+        return new AgentSettings
+        {
+            Classifier = Command(agent, "classifier"),
+            Executor = Command(agent, "executor"),
+            Categories = sections
+                .Where(section => section.Name.StartsWith(CategoryPrefix, StringComparison.OrdinalIgnoreCase))
+                .Select(section => Category(section.Name[CategoryPrefix.Length..], section.Values))
+                .ToList(),
+        };
+    }
+
+    /// <summary>
+    /// The sections of the file in the order it wrote them — a list and not a dictionary,
+    /// because SPEC §10 hands the classifier the whole list of categories, and an order decided
+    /// by a hash would reorder the prompt for no reason a reader of the ini could see.
+    /// </summary>
+    private static List<(string Name, Dictionary<string, string> Values)> Parse(string path)
+    {
+        var sections = new List<(string Name, Dictionary<string, string> Values)>();
+        var current = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var raw in File.ReadAllLines(path))
+        {
+            var line = raw.Trim();
+
+            // A `;` is only a comment when it opens the line. SPEC §3 puts one inside the
+            // description of `notice` itself, and cutting the value there would hand the
+            // classifier half a sentence — the rule that holds for the numbers of [watcher] must
+            // not be carried over to free text (SPEC §3, §10).
+            if (line.Length == 0 || line.StartsWith(';'))
+            {
+                continue;
+            }
+
+            if (line.StartsWith('[') && line.EndsWith(']'))
+            {
+                current = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                sections.Add((line[1..^1].Trim(), current));
+            }
+            else if (line.IndexOf('=', StringComparison.Ordinal) is var at and > 0)
+            {
+                current[line[..at].Trim()] = line[(at + 1)..].Trim();
+            }
+        }
+
+        return sections;
+    }
+
+    private static string Command(IReadOnlyDictionary<string, string> agent, string key) =>
+        agent.TryGetValue(key, out var value) && value.Length > 0
+            ? value
+            : throw new CacheUnavailableException(
+                $"settings.ini has no '[agent] {key}' — the watcher does not start without it (SPEC §3, §10)");
+
+    private static AgentCategory Category(string name, IReadOnlyDictionary<string, string> values)
+    {
+        // SPEC §10: the description is the only thing the classifier tells the categories apart
+        // by, so a category without one cannot be chosen on any grounds and is not a category.
+        if (!values.TryGetValue("description", out var description) || description.Length == 0)
+        {
+            throw new CacheUnavailableException(
+                $"category '{name}' in settings.ini has no description — the classifier has "
+                + "nothing to tell it apart by (SPEC §3, §10)");
+        }
+
+        if (!values.TryGetValue("mode", out var mode) || mode.Length == 0)
+        {
+            throw new CacheUnavailableException(
+                $"category '{name}' in settings.ini has no mode — one of execute, ask, notify, "
+                + "digest (SPEC §3)");
+        }
+
+        if (!CategoryModes.TryParse(mode, out var parsed))
+        {
+            throw new CacheUnavailableException(
+                $"category '{name}' in settings.ini has an unknown mode '{mode}' — one of "
+                + "execute, ask, notify, digest (SPEC §3)");
+        }
+
+        return new AgentCategory
+        {
+            Name = name,
+            Description = description,
+            Mode = parsed,
+        };
+    }
+}

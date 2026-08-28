@@ -1,0 +1,6 @@
+[submodule "Rocket.Chat-Open-API"]
+	path = Rocket.Chat-Open-API
+	url = https://github.com/RocketChat/Rocket.Chat-Open-API
+[submodule "Rocket.Chat.js.SDK"]
+	path = Rocket.Chat.js.SDK
+	url = https://github.com/RocketChat/Rocket.Chat.js.SDK

@@ -1,0 +1,56 @@
+using RocketAgent.Core;
+
+namespace RocketAgent.Reader;
+
+/// <summary>
+/// The answer of one MCP tool call. SPEC §11: the MCP surface hands the same data over as
+/// structures, skipping the serialisation into text, and carries the same truncation marks.
+/// A refused operation comes back as a tool error and never as an empty success — an agent
+/// cannot tell "nobody wrote there" from "we were not allowed to look" otherwise.
+/// </summary>
+public sealed record McpToolResult
+{
+    public required bool IsError { get; init; }
+
+    /// <summary>The refusal, in the words the core refused with. <c>null</c> on success.</summary>
+    public string? ErrorMessage { get; init; }
+
+    /// <summary>
+    /// The lines of <c>list_rooms</c> (SPEC §11), handed over as structures like everything else
+    /// on this surface. Empty for every operation that answers with messages.
+    /// </summary>
+    public IReadOnlyList<RoomListEntry> RoomList { get; init; } = [];
+
+    /// <summary>
+    /// The lines of <c>list_runs</c>, and the single run of <c>get_run</c> (SPEC §11) — again as
+    /// structures, because rendering a list into a table is the CLI's half of §11. Empty for
+    /// every operation that answers with messages.
+    /// </summary>
+    public IReadOnlyList<AgentRun> RunList { get; init; } = [];
+
+    public IReadOnlyList<CachedMessage> Messages { get; init; } = [];
+
+    /// <summary>
+    /// Freshness one entry per room the answer touched (SPEC §11) — one for a single-room
+    /// operation, one per room for <c>search_messages</c>.
+    /// </summary>
+    public IReadOnlyList<RoomFreshness> Rooms { get; init; } = [];
+
+    public int ShownMessages { get; init; }
+
+    /// <summary>How many messages the answer would have held without the ceiling.</summary>
+    public int TotalMessages { get; init; }
+
+    /// <summary>
+    /// The local path <c>get_file</c> answers with (SPEC §8, §11). <c>null</c> for every
+    /// operation that answers with messages — and never an empty string on this one, which an
+    /// agent could not tell from "the file is not there".
+    /// </summary>
+    public string? FilePath { get; init; }
+
+    /// <summary>
+    /// Ids of the messages whose body was cut by <c>message_max_chars</c>, so each can be asked
+    /// for separately and in full (SPEC §11).
+    /// </summary>
+    public IReadOnlyList<string> TruncatedMessageIds { get; init; } = [];
+}

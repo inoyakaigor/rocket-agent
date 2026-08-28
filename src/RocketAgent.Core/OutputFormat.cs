@@ -1,0 +1,235 @@
+using System.Globalization;
+using System.Text;
+
+namespace RocketAgent.Core;
+
+/// <summary>
+/// The two output shapes of SPEC §11, and the choice between them is dictated by the shape of
+/// the data: single-line homogeneous records become a table with the field names in the header
+/// once; messages become a line-per-record transcript, because a body is multi-line and
+/// unbounded and a table cell can only hold it by breaking the newlines or cutting the text —
+/// damaging exactly the data the operation was called for.
+/// </summary>
+public static class OutputFormat
+{
+    /// <summary>Put where a body was cut by <c>message_max_chars</c> (SPEC §11).</summary>
+    public const string BodyCutMark = "…[обрезано]";
+
+    /// <summary>Indent of a message body — two spaces, which is what makes the parse unambiguous.</summary>
+    public const string BodyIndent = "  ";
+
+    /// <summary>Stands in for a value the cache does not have — a bound never read, for instance.</summary>
+    private const string Absent = "—";
+
+    /// <summary>Between two columns of a table: spaces, never a border (SPEC §11).</summary>
+    private const string ColumnGap = "  ";
+
+    /// <summary><c>list_rooms</c> as a table: header once, columns aligned with spaces, no borders.</summary>
+    public static string Rooms(IReadOnlyList<RoomListEntry> rooms) =>
+        Table(
+            ["room_id", "name", "kind", "depth", "attention", "coverage_from", "coverage_to", "cached"],
+            rooms.Select(room => new[]
+            {
+                room.RoomId,
+                room.Name,
+
+                // The raw t of rooms.get — the same letter the header of a transcript carries.
+                RoomKinds.ToRaw(room.Kind),
+                Lower(room.Depth),
+                Lower(room.Attention),
+                Moment(room.CoverageFrom),
+                Moment(room.CoverageTo),
+                room.CachedMessages.ToString(CultureInfo.InvariantCulture),
+            }));
+
+    /// <summary>
+    /// <c>list_runs</c> as a table, by the same rule as <see cref="Rooms"/>. The columns are the
+    /// columns of <c>agent_runs</c>, <c>subject_id</c> included: SPEC §10 puts a message there
+    /// for a personal run and a room for a digest one, and a header saying <c>message_id</c>
+    /// would name the wrong thing on every digest line.
+    /// </summary>
+    public static string Runs(IReadOnlyList<AgentRun> runs) =>
+        Table(
+            ["id", "subject_id", "category", "mode", "status", "started_at", "finished_at"],
+            runs.Select(run => new[]
+            {
+                run.Id.ToString(CultureInfo.InvariantCulture),
+                run.SubjectId,
+                run.Category,
+                run.Mode ?? Absent,
+                Lower(run.Status),
+                Moment(run.StartedAt),
+                Moment(run.FinishedAt),
+            }));
+
+    /// <summary>
+    /// One room as a transcript: a header with freshness and coverage, then a metadata line and
+    /// a two-space-indented body per message. Cuts by <c>message_max_chars</c> and
+    /// <c>output_max_chars</c> and states what it cut.
+    /// </summary>
+    public static RenderedOutput Transcript(RoomTranscript transcript, WatcherSettings settings)
+    {
+        var header = string.Join('\n', HeaderLines(transcript));
+        var records = transcript.Messages
+            .Select(message => RenderRecord(message, settings.MessageMaxChars))
+            .ToList();
+
+        // Every record is followed by an empty line, which is what separates it from the next.
+        var fromHere = new int[records.Count + 1];
+        for (var i = records.Count - 1; i >= 0; i--)
+        {
+            fromHere[i] = fromHere[i + 1] + records[i].Block.Length + 2;
+        }
+
+        // SPEC §11: the calling process has its own ceiling and would cut a long answer
+        // silently, outside our code — so the client drops whole records from the old end until
+        // the answer fits. The summary is part of what has to fit and it grows with the ids it
+        // names, so it is measured again on every step.
+        var shown = records.Count;
+        while (shown > 0
+            && header.Length + 2 + fromHere[records.Count - shown]
+                + Summary(records, shown).Length > settings.OutputMaxChars)
+        {
+            shown--;
+        }
+
+        var text = new StringBuilder(header).Append("\n\n");
+        foreach (var record in records.Skip(records.Count - shown))
+        {
+            text.Append(record.Block).Append("\n\n");
+        }
+
+        return new RenderedOutput
+        {
+            Text = text.Append(Summary(records, shown)).ToString(),
+            ShownMessages = shown,
+            TotalMessages = records.Count,
+
+            // Only the records the answer actually holds: one dropped whole was not cut, it is
+            // simply absent, and offering to ask for it "in full" would mislead.
+            TruncatedMessageIds = CutIds(records, shown),
+        };
+    }
+
+    /// <summary>
+    /// The header of SPEC §11: name and kind with freshness on the first line, the bounds of
+    /// guaranteed coverage on the second. Both lines are marked with <c>#</c>, and coverage
+    /// belongs to the header rather than to a record, so an answer holding no messages at all
+    /// still says whether that range was ever read (SPEC §6).
+    /// </summary>
+    private static IEnumerable<string> HeaderLines(RoomTranscript transcript)
+    {
+        var kind = transcript.Kind is { } value ? $" ({RoomKinds.ToRaw(value)})" : string.Empty;
+
+        yield return $"# {transcript.RoomName ?? transcript.RoomId}{kind}"
+            + $"  as_of {Moment(transcript.AsOf)}  source {Lower(transcript.Source)}";
+
+        yield return $"# покрытие {Moment(transcript.CoverageFrom)} … {Moment(transcript.CoverageTo)}";
+    }
+
+    /// <summary>
+    /// One record: the metadata line, then the body under a two-space indent. The indent goes on
+    /// every line of the body <b>including an empty one</b> — records are separated by an empty
+    /// line, so an unindented empty line inside a body would split the record in two (SPEC §11).
+    /// </summary>
+    private static (string Id, string Block, bool Cut) RenderRecord(CachedMessage message, int maxChars)
+    {
+        var metadata = new StringBuilder($"[{Moment(message.Ts)}] {message.Author}  id={message.Id}");
+
+        // id= comes first, so the leading id= of the line is always the message's own.
+        if (message.Tmid is { } tmid)
+        {
+            metadata.Append($"  tmid={tmid}");
+        }
+
+        if (message.UpdatedAt > message.Ts)
+        {
+            metadata.Append("  edited");
+        }
+
+        // SPEC §4, §6: the mark stays visible, because the text of a deleted message exists
+        // nowhere else any more.
+        if (message.Deleted)
+        {
+            metadata.Append("  deleted");
+        }
+
+        var cut = message.Text is { } full && full.Length > maxChars;
+        var body = cut ? message.Text![..maxChars] + BodyCutMark : message.Text;
+
+        var block = new StringBuilder(metadata.ToString());
+        if (body is not null)
+        {
+            foreach (var line in body.Split('\n'))
+            {
+                block.Append('\n').Append(BodyIndent).Append(line.TrimEnd('\r'));
+            }
+        }
+
+        return (message.Id, block.ToString(), cut);
+    }
+
+    /// <summary>
+    /// The last line of SPEC §11: how many messages are shown out of how many, and which bodies
+    /// were cut — with their ids, so each can be asked for separately and whole. It deliberately
+    /// spells no <c>id=</c>: that token opens a metadata line, and a summary carrying it would
+    /// read back as one more record.
+    /// </summary>
+    private static string Summary(IReadOnlyList<(string Id, string Block, bool Cut)> records, int shown)
+    {
+        var cut = CutIds(records, shown);
+        var line = $"# показано {shown} из {records.Count}";
+
+        return cut.Count == 0 ? line : $"{line}; обрезаны тела: {string.Join(", ", cut)}";
+    }
+
+    private static IReadOnlyList<string> CutIds(IReadOnlyList<(string Id, string Block, bool Cut)> records, int shown) =>
+        records.Skip(records.Count - shown).Where(record => record.Cut).Select(record => record.Id).ToList();
+
+    /// <summary>
+    /// A table: the field names once, then one line per record, columns padded with spaces to
+    /// the widest value. The padding of the last column is trimmed, so no line carries an
+    /// invisible tail.
+    /// </summary>
+    private static string Table(string[] header, IEnumerable<string[]> rows)
+    {
+        var lines = new List<string[]> { header };
+        lines.AddRange(rows);
+
+        var widths = header
+            .Select((_, column) => lines.Max(line => line[column].Length))
+            .ToArray();
+
+        return string.Join(
+            '\n',
+            lines.Select(line => string.Join(
+                ColumnGap,
+                line.Select((cell, column) => cell.PadRight(widths[column]))).TrimEnd()));
+    }
+
+    /// <summary>SPEC §4: one time format everywhere, and an absent instant says so outright.</summary>
+    private static string Moment(DateTimeOffset? value) =>
+        value is null ? Absent : RocketTime.ToIso(value.Value);
+
+    /// <summary>
+    /// <c>WaitingUser</c> → <c>waiting_user</c> — the spelling of the schema and of
+    /// <c>settings.ini</c>, so a rendered value reads back as the value that was stored.
+    /// </summary>
+    private static string Lower<T>(T value)
+        where T : struct, Enum
+    {
+        var text = new StringBuilder();
+
+        foreach (var character in value.ToString()!)
+        {
+            if (char.IsUpper(character) && text.Length > 0)
+            {
+                text.Append('_');
+            }
+
+            text.Append(char.ToLowerInvariant(character));
+        }
+
+        return text.ToString();
+    }
+}

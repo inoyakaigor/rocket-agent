@@ -1,0 +1,378 @@
+using System.Globalization;
+using RocketAgent.Core;
+
+namespace RocketAgent.Reader;
+
+/// <summary>
+/// The MCP surface of SPEC §11 — one of the two shapes over the one core. It registers the read
+/// operations of §11 and nothing else: the operation that changes the collector's behaviour
+/// lives on the other binary and only as a CLI, because an agent reading untrusted message text
+/// must not be able to widen what gets downloaded.
+/// </summary>
+public sealed class McpSurface
+{
+    private readonly ReadOperations _operations;
+    private readonly WatcherSettings _settings;
+
+    public McpSurface(ReadOperations operations, WatcherSettings settings)
+    {
+        // The same ReadOperations both surfaces stand on, never a second copy of the read order
+        // of SPEC §6 — a copy would be a second place for the freshness window to drift.
+        _operations = operations;
+        _settings = settings;
+    }
+
+    /// <summary>
+    /// The registration point: the read operations of the SPEC §11 table that this surface can
+    /// actually serve, each with its description and argument schema. §11 «объявленное обязано
+    /// работать» — a tool in the list is a promise the agent will act on, and a refusal saying
+    /// "not implemented yet" it cannot tell from a breakage. All eight operations of the table
+    /// of §11 are here; the one operation that changes the collector deliberately is not.
+    /// </summary>
+    public IReadOnlyList<McpToolDescriptor> Tools { get; } =
+    [
+        new McpToolDescriptor
+        {
+            Name = "list_rooms",
+            Description = "Список комнат кэша: name, kind, depth, attention, границы покрытия "
+                + "и число сообщений в кэше. Навигация и разбор — читать сообщения для этого не нужно.",
+            Arguments = [],
+        },
+        new McpToolDescriptor
+        {
+            Name = "get_history",
+            Description = "Чтение чата: хвост комнаты или закрытый диапазон. Ответ несёт as_of, "
+                + "source и границы гарантированного покрытия этой комнаты.",
+            Arguments =
+            [
+                Argument("room", "Идентификатор комнаты, как его отдаёт list_rooms.", required: true),
+                Argument("limit", "Сколько последних сообщений вернуть.", required: true),
+
+                // SPEC §11, «объявленное обязано работать»: the table also lists before?, but
+                // the core narrows a read by from/to alone — an argument declared here and
+                // ignored below would tell the agent it read the older part of the room.
+                Argument("from", "Начало диапазона (ISO 8601, UTC).", required: false),
+                Argument("to", "Конец диапазона (ISO 8601, UTC).", required: false),
+            ],
+        },
+        new McpToolDescriptor
+        {
+            Name = "get_thread",
+            Description = "Чтение треда: корень и ответы на него. Комната выводится из корня, "
+                + "поэтому больше ничего указывать не нужно.",
+            Arguments =
+            [
+                // SPEC §11: get_thread(tmid) takes exactly this one argument, and without it
+                // there is nothing to derive the room from.
+                Argument("tmid", "Идентификатор корневого сообщения треда.", required: true),
+            ],
+        },
+        new McpToolDescriptor
+        {
+            Name = "search_messages",
+            Description = "Поиск подстроки по текстам сообщений в кэше. Свежесть приходит по "
+                + "значению на каждую задетую комнату.",
+            Arguments =
+            [
+                Argument("query", "Искомая подстрока; регистр не важен.", required: true),
+
+                // SPEC §11 marks room with a question mark: a search over every room is the
+                // default, and demanding a room here would take that default away.
+                Argument("room", "Ограничить поиск одной комнатой. По умолчанию — по всем.", required: false),
+                Argument("limit", "Сколько совпадений вернуть.", required: true),
+            ],
+        },
+        new McpToolDescriptor
+        {
+            Name = "resolve_message",
+            Description = "Сообщение по ссылке или идентификатору, включая ссылку в недоступный "
+                + "чат: кэш, затем цитата, затем один запрос к серверу.",
+            Arguments =
+            [
+                Argument("url_or_id", "Ссылка вида ?msg=… либо голый идентификатор.", required: true),
+            ],
+        },
+        new McpToolDescriptor
+        {
+            Name = "get_file",
+            Description = "Путь к локальному файлу вложения. Если он ещё не скачан — скачивает "
+                + "и отдаёт путь.",
+            Arguments =
+            [
+                Argument("file_id", "Идентификатор вложения из сообщения.", required: true),
+            ],
+        },
+        new McpToolDescriptor
+        {
+            Name = "list_runs",
+            Description = "Результаты работы вотчера. Он же дайджест: "
+                + "list_runs(category='digest', since=…) — это и есть сводка, отдельного "
+                + "механизма сборки и рассылки нет.",
+            Arguments =
+            [
+                // SPEC §11 spells the signature out as list_runs(since?, category?, status?):
+                // three filters, all optional and narrowing together, and no fourth — an
+                // argument the core ignores would tell the agent it narrowed a read it did not.
+                Argument("since", "Оставить прогоны, начатые не раньше момента (ISO 8601, UTC).", required: false),
+                Argument("category", "Имя категории либо unclassified.", required: false),
+                Argument(
+                    "status",
+                    "pending | running | done | failed | waiting_user — в написании схемы.",
+                    required: false),
+            ],
+        },
+        new McpToolDescriptor
+        {
+            Name = "get_run",
+            Description = "Полный отчёт одного прогона: категория, режим, статус и текст, "
+                + "который оставил классификатор или исполнитель.",
+            Arguments =
+            [
+                Argument("id", "Идентификатор прогона, как его отдаёт list_runs.", required: true),
+            ],
+        },
+    ];
+
+    /// <summary>
+    /// Calls one registered tool. A refusal from the core becomes a tool error carrying its
+    /// wording; truncation marks and freshness travel out with the answer.
+    /// </summary>
+    public async Task<McpToolResult> InvokeAsync(
+        string tool,
+        IReadOnlyDictionary<string, string?> arguments,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            return tool switch
+            {
+                "list_rooms" => Rooms(_operations.ListRooms()),
+                "get_history" => Transcript(await HistoryAsync(arguments, cancellationToken)),
+                "get_thread" => Transcript(
+                    await _operations.GetThreadAsync(Required(arguments, "tmid"), cancellationToken)),
+                "search_messages" => Search(
+                    await _operations.SearchMessagesAsync(
+                        Required(arguments, "query"),
+                        Optional(arguments, "room"),
+                        Count(arguments, "limit"),
+                        cancellationToken)),
+                "resolve_message" => Resolved(
+                    await _operations.ResolveMessageAsync(
+                        Required(arguments, "url_or_id"),
+                        cancellationToken)),
+                "get_file" => Fetched(
+                    await _operations.GetFileAsync(
+                        Required(arguments, "file_id"),
+                        cancellationToken)),
+                "list_runs" => Listed(_operations.ListRuns(
+                    Moment(arguments, "since"),
+                    Optional(arguments, "category"),
+                    Status(arguments, "status"))),
+
+                // SPEC §11: an unknown id leaves the core as a refusal and arrives below as a
+                // tool error naming it — never as an empty success, which the agent could not
+                // tell from a run that finished with nothing to say.
+                "get_run" => Listed([_operations.GetRun(Number(arguments, "id"))]),
+                _ => Failed($"tool '{tool}' is not registered on this surface"),
+            };
+        }
+        catch (InvalidOperationException refusal)
+        {
+            // SPEC §11: every refusal of the core — an unknown room, a thread root nobody
+            // downloaded, a message that is neither ours nor quoted — arrives as a tool error in
+            // the words the core refused with. An empty success would read as "nobody wrote
+            // there", and the agent could not tell the two apart.
+            return Failed(refusal.Message);
+        }
+    }
+
+    private static McpToolArgument Argument(string name, string description, bool required) =>
+        new() { Name = name, Description = description, Required = required };
+
+    /// <summary>
+    /// SPEC §11 gives <c>get_history</c> two readings in one operation: a closed range when both
+    /// bounds are named, the tail otherwise.
+    /// </summary>
+    private Task<RoomTranscript> HistoryAsync(
+        IReadOnlyDictionary<string, string?> arguments,
+        CancellationToken cancellationToken)
+    {
+        var room = Required(arguments, "room");
+        var limit = Count(arguments, "limit");
+
+        return Optional(arguments, "from") is { } from && Optional(arguments, "to") is { } to
+            ? _operations.GetRangeAsync(
+                room,
+                RocketTime.ParseIso(from),
+                RocketTime.ParseIso(to),
+                limit,
+                cancellationToken)
+            : _operations.GetHistoryAsync(room, limit, cancellationToken);
+    }
+
+    /// <summary>
+    /// A read of one room as structures. The ceiling of <c>output_max_chars</c> is measured by
+    /// the one renderer of SPEC §11 and not by a second copy here: the MCP surface skips the
+    /// serialisation into text and reports the very same marks.
+    /// </summary>
+    private McpToolResult Transcript(RoomTranscript transcript)
+    {
+        var rendered = OutputFormat.Transcript(transcript, _settings);
+
+        return new McpToolResult
+        {
+            IsError = false,
+
+            // Whole records are dropped from the old end, exactly as they are in the text.
+            Messages = transcript.Messages
+                .Skip(transcript.Messages.Count - rendered.ShownMessages)
+                .Select(Cut)
+                .ToList(),
+
+            // SPEC §11: an operation over one room carries one freshness entry.
+            Rooms =
+            [
+                new RoomFreshness
+                {
+                    RoomId = transcript.RoomId,
+                    AsOf = transcript.AsOf,
+                    Source = transcript.Source,
+                    CoverageFrom = transcript.CoverageFrom,
+                    CoverageTo = transcript.CoverageTo,
+                },
+            ],
+            ShownMessages = rendered.ShownMessages,
+            TotalMessages = rendered.TotalMessages,
+            TruncatedMessageIds = rendered.TruncatedMessageIds,
+        };
+    }
+
+    private McpToolResult Search(SearchResult search) => new()
+    {
+        IsError = false,
+        Messages = search.Messages.Select(Cut).ToList(),
+
+        // SPEC §11: a search walks many rooms, and one as_of for such an answer would lie about
+        // the stalest of them — so the per-room entries of the core travel out as they are.
+        Rooms = search.Rooms,
+        ShownMessages = search.Messages.Count,
+        TotalMessages = search.Messages.Count,
+        TruncatedMessageIds = CutIds(search.Messages),
+    };
+
+    private McpToolResult Resolved(ResolvedMessage resolved)
+    {
+        var message = new CachedMessage
+        {
+            Id = resolved.MessageId,
+            RoomId = resolved.RoomId,
+            Author = resolved.Author,
+            Ts = resolved.Ts,
+
+            // Nothing in a resolved message says it was ever edited, and an UpdatedAt ahead of
+            // Ts would invent that mark.
+            UpdatedAt = resolved.Ts,
+            Text = resolved.Text,
+            Raw = string.Empty,
+        };
+
+        return new McpToolResult
+        {
+            IsError = false,
+            Messages = [Cut(message)],
+
+            // SPEC §11: the freshness of the room the text came from, which for an answer out of
+            // a quote is deliberately not the room the link points at.
+            Rooms = [resolved.Freshness],
+            ShownMessages = 1,
+            TotalMessages = 1,
+            TruncatedMessageIds = CutIds([message]),
+        };
+    }
+
+    /// <summary>
+    /// <c>list_rooms</c> as structures: the lines go out as they came off the core, because
+    /// rendering them into a table is the CLI's half of SPEC §11 and not this one's.
+    /// </summary>
+    private static McpToolResult Rooms(IReadOnlyList<RoomListEntry> rooms) =>
+        new() { IsError = false, RoomList = rooms };
+
+    /// <summary>
+    /// <c>get_file</c> answers with a path and not with bytes: SPEC §8 puts the file on disk
+    /// under <c>cache\files</c>, and the caller opens it from there.
+    /// </summary>
+    /// <summary>
+    /// <c>list_runs</c> and <c>get_run</c> as structures, the way the lines of
+    /// <c>list_rooms</c> travel: rendering a list into a table is the CLI's half of SPEC §11.
+    /// </summary>
+    private static McpToolResult Listed(IReadOnlyList<AgentRun> runs) =>
+        new() { IsError = false, RunList = runs };
+
+    private static McpToolResult Fetched(string path) =>
+        new() { IsError = false, FilePath = path };
+
+    private static McpToolResult Failed(string message) =>
+        new() { IsError = true, ErrorMessage = message };
+
+    /// <summary>
+    /// A body over <c>message_max_chars</c> is cut here too, and marked in the place it broke —
+    /// otherwise the id in <see cref="McpToolResult.TruncatedMessageIds"/> would name a message
+    /// the answer handed over whole (SPEC §11).
+    /// </summary>
+    private CachedMessage Cut(CachedMessage message) =>
+        IsCut(message)
+            ? message with { Text = message.Text![.._settings.MessageMaxChars] + OutputFormat.BodyCutMark }
+            : message;
+
+    private IReadOnlyList<string> CutIds(IReadOnlyList<CachedMessage> messages) =>
+        messages.Where(IsCut).Select(message => message.Id).ToList();
+
+    private bool IsCut(CachedMessage message) =>
+        message.Text is { } text && text.Length > _settings.MessageMaxChars;
+
+    private static string Required(IReadOnlyDictionary<string, string?> arguments, string name) =>
+        Optional(arguments, name)
+        ?? throw new InvalidOperationException($"argument '{name}' is required and was not given");
+
+    private static string? Optional(IReadOnlyDictionary<string, string?> arguments, string name) =>
+        arguments.TryGetValue(name, out var value) && !string.IsNullOrWhiteSpace(value) ? value : null;
+
+    private static int Count(IReadOnlyDictionary<string, string?> arguments, string name)
+    {
+        var value = Required(arguments, name);
+
+        return int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var count)
+            ? count
+            : throw new InvalidOperationException($"argument '{name}' is not a number: '{value}'");
+    }
+
+    private static long Number(IReadOnlyDictionary<string, string?> arguments, string name)
+    {
+        var value = Required(arguments, name);
+
+        return long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var number)
+            ? number
+            : throw new InvalidOperationException($"argument '{name}' is not a number: '{value}'");
+    }
+
+    private static DateTimeOffset? Moment(IReadOnlyDictionary<string, string?> arguments, string name) =>
+        Optional(arguments, name) is { } value ? RocketTime.ParseIso(value) : null;
+
+    /// <summary>
+    /// The <c>status</c> filter arrives in the spelling the schema stores and the table renders
+    /// — <c>waiting_user</c> and not <c>WaitingUser</c> (SPEC §4). A word outside the five is a
+    /// refusal rather than a filter matching nothing: an empty list reads as "the watcher did
+    /// nothing" (SPEC §11).
+    /// </summary>
+    private static RunStatus? Status(IReadOnlyDictionary<string, string?> arguments, string name)
+    {
+        if (Optional(arguments, name) is not { } value)
+        {
+            return null;
+        }
+
+        return RunStatuses.TryParse(value, out var status)
+            ? status
+            : throw new InvalidOperationException($"argument '{name}' is not a run status: '{value}'");
+    }
+}

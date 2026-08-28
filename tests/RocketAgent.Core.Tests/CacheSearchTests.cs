@@ -1,0 +1,141 @@
+using RocketAgent.Core.Tests.Fakes;
+
+namespace RocketAgent.Core.Tests;
+
+/// <summary>
+/// SPEC §4 — search over the cache is case-insensitive for Cyrillic, and it is .NET that folds
+/// the case. SQLite's own <c>LIKE</c> and <c>lower()</c> equate "CRM" with "crm" but not
+/// "Отчёт" with "отчёт", and for correspondence that is almost entirely in Russian that would
+/// be a search working every other time and looking like a random bug.
+/// </summary>
+public sealed class CacheSearchTests
+{
+    /// <summary>The rule in its plainest form: "Отчёт" is found by "отчёт" (SPEC §4).</summary>
+    [Fact]
+    public void LowercaseCyrillicQueryFindsAMessageWrittenInUppercase()
+    {
+        using var temp = new TempCacheFile();
+        using var cache = SqliteCache.CreateForWatcher(temp.DatabasePath);
+        cache.Messages.Upsert(CacheRows.Message("m-1", text: "Отчёт за июль готов"));
+
+        var found = cache.Messages.Search("отчёт", roomId: null, limit: 10);
+
+        Assert.Single(found);
+    }
+
+    [Fact]
+    public void UppercaseCyrillicQueryFindsAMessageWrittenInLowercase()
+    {
+        using var temp = new TempCacheFile();
+        using var cache = SqliteCache.CreateForWatcher(temp.DatabasePath);
+        cache.Messages.Upsert(CacheRows.Message("m-1", text: "отчёт за июль готов"));
+
+        var found = cache.Messages.Search("ОТЧЁТ", roomId: null, limit: 10);
+
+        Assert.Single(found);
+    }
+
+    /// <summary>ASCII must not regress while Cyrillic is being fixed (SPEC §4).</summary>
+    [Fact]
+    public void LowercaseLatinQueryFindsAMessageWrittenInUppercase()
+    {
+        using var temp = new TempCacheFile();
+        using var cache = SqliteCache.CreateForWatcher(temp.DatabasePath);
+        cache.Messages.Upsert(CacheRows.Message("m-1", text: "CRM-2545 готово"));
+
+        var found = cache.Messages.Search("crm-2545", roomId: null, limit: 10);
+
+        Assert.Single(found);
+    }
+
+    [Fact]
+    public void SearchMatchesInsideTheTextAndNotOnlyAtItsStart()
+    {
+        using var temp = new TempCacheFile();
+        using var cache = SqliteCache.CreateForWatcher(temp.DatabasePath);
+        cache.Messages.Upsert(CacheRows.Message("m-1", text: "к вечеру пришлю Отчёт по релизу"));
+
+        var found = cache.Messages.Search("отчёт", roomId: null, limit: 10);
+
+        Assert.Single(found);
+    }
+
+    [Fact]
+    public void SearchSkipsMessagesThatDoNotContainTheQuery()
+    {
+        using var temp = new TempCacheFile();
+        using var cache = SqliteCache.CreateForWatcher(temp.DatabasePath);
+        cache.Messages.Upsert(CacheRows.Message("m-1", text: "деплой прошёл"));
+
+        var found = cache.Messages.Search("отчёт", roomId: null, limit: 10);
+
+        Assert.Empty(found);
+    }
+
+    /// <summary>SPEC §11: <c>search_messages(query, room?, limit)</c> can be narrowed to one room.</summary>
+    [Fact]
+    public void SearchNarrowedToARoomIgnoresOtherRooms()
+    {
+        using var temp = new TempCacheFile();
+        using var cache = SqliteCache.CreateForWatcher(temp.DatabasePath);
+        cache.Messages.Upsert(CacheRows.Message("m-1", roomId: "room-a", text: "Отчёт"));
+        cache.Messages.Upsert(CacheRows.Message("m-2", roomId: "room-b", text: "Отчёт"));
+
+        var found = cache.Messages.Search("отчёт", roomId: "room-a", limit: 10);
+
+        Assert.Equal(new[] { "m-1" }, found.Select(m => m.Id).ToArray());
+    }
+
+    [Fact]
+    public void SearchStopsAtTheLimit()
+    {
+        using var temp = new TempCacheFile();
+        using var cache = SqliteCache.CreateForWatcher(temp.DatabasePath);
+        for (var i = 0; i < 5; i++)
+        {
+            cache.Messages.Upsert(CacheRows.Message($"m-{i}", ts: CacheRows.Ts.AddMinutes(i), text: "Отчёт"));
+        }
+
+        var found = cache.Messages.Search("отчёт", roomId: null, limit: 2);
+
+        Assert.Equal(2, found.Count);
+    }
+
+    /// <summary>
+    /// The folding lives in .NET and is testable on its own, which is the point of registering
+    /// it through <c>CreateFunction</c> instead of leaning on SQLite (SPEC §4).
+    /// </summary>
+    [Fact]
+    public void FoldingLowersCyrillic()
+    {
+        Assert.Equal("отчёт", CacheFunctions.Fold("Отчёт"));
+    }
+
+    [Fact]
+    public void FoldingLowersLatin()
+    {
+        Assert.Equal("crm", CacheFunctions.Fold("CRM"));
+    }
+
+    [Fact]
+    public void FoldingPassesNullThrough()
+    {
+        Assert.Null(CacheFunctions.Fold(null));
+    }
+
+    /// <summary>
+    /// The function is reachable from SQL under its declared name — a search that folded only
+    /// in C# would have to pull every row into memory first (SPEC §4).
+    /// </summary>
+    [Fact]
+    public void FoldingFunctionIsCallableFromSql()
+    {
+        using var temp = new TempCacheFile();
+        using var cache = SqliteCache.CreateForWatcher(temp.DatabasePath);
+
+        using var command = cache.Connection.CreateCommand();
+        command.CommandText = $"SELECT {CacheFunctions.FoldName}('Отчёт')";
+
+        Assert.Equal("отчёт", command.ExecuteScalar() as string);
+    }
+}

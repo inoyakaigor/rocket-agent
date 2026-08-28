@@ -1,0 +1,103 @@
+using System.Globalization;
+using RocketAgent.Core;
+
+namespace RocketAgent.Reader;
+
+/// <summary>
+/// The read-only client of SPEC §1: two surfaces over one core — <c>rocket-reader mcp</c>
+/// speaks MCP over stdio, <c>rocket-reader &lt;команда&gt;</c> is the same operations as a CLI.
+/// </summary>
+public static class Program
+{
+    public static async Task<int> Main(string[] args)
+    {
+        // SPEC §11: the answer is taken by the calling process as bytes, so the encoding is set
+        // before a single character is written and not left to the console code page.
+        Console.OutputEncoding = CliSurface.OutputEncoding;
+        Console.InputEncoding = CliSurface.OutputEncoding;
+
+        var root = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+
+        try
+        {
+            // SPEC §1: the watcher owns the schema. A missing file or a version we do not expect
+            // is a stop with a readable line, never a database repaired underneath itself.
+            using var cache = SqliteCache.OpenForReader(CachePaths.DatabaseFile(root));
+            var settings = ReaderSettings.Read(CachePaths.SettingsFile(root));
+            var operations = Core(cache, settings, root);
+
+            if (Route(args) == ReaderRoute.Mcp)
+            {
+                await McpStdioServer.RunAsync(new McpSurface(operations, settings.Watcher));
+                return 0;
+            }
+
+            var result = await new CliSurface(operations, settings.Watcher).RunAsync(args);
+
+            if (result.Stdout.Length > 0)
+            {
+                Console.Out.WriteLine(result.Stdout);
+            }
+
+            if (result.Stderr.Length > 0)
+            {
+                Console.Error.WriteLine(result.Stderr);
+            }
+
+            return result.ExitCode;
+        }
+        catch (CacheUnavailableException unavailable)
+        {
+            Console.Error.WriteLine(unavailable.Message);
+            return 1;
+        }
+    }
+
+    /// <summary>
+    /// Which surface the arguments ask for. The choice is the first word alone, so a command
+    /// named after an operation can never be swallowed by the transport.
+    /// </summary>
+    public static ReaderRoute Route(IReadOnlyList<string> args) =>
+        args.Count > 0 && args[0] == "mcp" ? ReaderRoute.Mcp : ReaderRoute.Cli;
+
+    /// <summary>
+    /// The one core of SPEC §11, assembled around the shared cache file. The reader holds a
+    /// token (SPEC §1) because catching a room's tail up is part of reading it.
+    /// </summary>
+    private static ReadOperations Core(SqliteCache cache, ReaderSettings settings, string root)
+    {
+        var clock = new SystemClock();
+        var log = new ConsoleLog();
+        var http = new HttpClient { BaseAddress = settings.Credentials.BaseUrl };
+        var server = new RocketServerClient(http, settings.Credentials, log);
+        var mentions = new MentionsMe(new MyTeams(server, clock, log), cache.Messages, settings.Credentials);
+        // SPEC §8: one FileSync for the writer and for get_file — the rules of "is this file
+        // already on disk" must have a single answer.
+        var files = new FileSync(server, cache.Files, clock, root);
+        var tail = new TailSync(
+            server, cache.Rooms, cache.Messages, clock, settings.Watcher, log, mentions, files);
+        var reader = new RoomReader(cache.Rooms, cache.Messages, tail, clock, settings.Watcher);
+
+        // SPEC §11, «объявленное обязано работать»: list_runs and get_run are registered on both
+        // surfaces, so the runs store has to be here — a core assembled without it would refuse
+        // two of the eight operations in the live binary while the list still promised them.
+        return new ReadOperations(cache.Rooms, cache.Messages, reader, server, files, cache.Runs);
+    }
+
+    /// <summary>Real time, read in one place so nothing below reaches for <c>UtcNow</c>.</summary>
+    private sealed class SystemClock : IClock
+    {
+        public DateTimeOffset UtcNow => DateTimeOffset.UtcNow;
+    }
+
+    /// <summary>
+    /// The reader's log is stderr: stdout carries the answer and the caller parses it, so a
+    /// diagnostic line there would be read back as part of the transcript (SPEC §11).
+    /// </summary>
+    private sealed class ConsoleLog : ILogSink
+    {
+        public void Write(LogLevel level, string message) =>
+            Console.Error.WriteLine($"{level.ToString().ToLowerInvariant()}: {message}");
+    }
+
+}

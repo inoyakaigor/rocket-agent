@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/RocketAgent.Core/RocketAgent.Core.csproj" />
+    <Project Path="src/RocketAgent.Reader/RocketAgent.Reader.csproj" />
+    <Project Path="src/RocketAgent.Watcher/RocketAgent.Watcher.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/RocketAgent.Core.Tests/RocketAgent.Core.Tests.csproj" />
+  </Folder>
+</Solution>

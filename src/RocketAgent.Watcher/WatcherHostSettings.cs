@@ -1,0 +1,138 @@
+using System.Globalization;
+using System.Text;
+
+namespace RocketAgent.Watcher;
+
+using RocketAgent.Core;
+
+/// <summary>
+/// The whole of <c>settings.ini</c> as the watcher needs it (SPEC §3): <c>[server]</c> for the
+/// token, <c>[watcher]</c> for the cadence and the ceilings, <c>[agent]</c> plus every
+/// <c>[category.*]</c> for the two steps of §10.
+///
+/// Unlike the reader, which reads two sections and leaves the rest alone, the watcher is the
+/// process the whole file is written for — so a missing required key or a missing
+/// <c>[agent]</c> section is a refusal at start, not a default nobody asked for.
+/// </summary>
+public sealed record WatcherHostSettings
+{
+    /// <summary>
+    /// No byte order mark: the file is written by a human in an editor, and the same encoding
+    /// the reader reads it with (SPEC §3, §11).
+    /// </summary>
+    private static readonly Encoding FileEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+
+    public required ServerCredentials Credentials { get; init; }
+
+    public required WatcherSettings Watcher { get; init; }
+
+    /// <summary>
+    /// <c>[agent]</c> and the categories. Not nullable: SPEC §10 makes the section mandatory
+    /// exactly like the token, because working quietly "without agents" would switch off half
+    /// of what the watcher is for.
+    /// </summary>
+    public required AgentSettings Agent { get; init; }
+
+    /// <summary>
+    /// Reads the file at <paramref name="path"/>. Every refusal is a
+    /// <see cref="CacheUnavailableException"/> carrying the key or section that is missing —
+    /// the message is the only thing that tells the human which line to fix.
+    /// </summary>
+    public static WatcherHostSettings Read(string path)
+    {
+        var values = Values(path);
+
+        return new WatcherHostSettings
+        {
+            Credentials = new ServerCredentials
+            {
+                BaseUrl = Url(values, "server.url"),
+                UserId = Text(values, "server.user_id"),
+                Token = Text(values, "server.token"),
+            },
+
+            // SPEC §3: every one of these is required of the watcher. The reader may fall back
+            // on a default for a key it does not own, but this is the process the file is
+            // written for: a watcher silently polling on 60 when the file says 300 looks
+            // exactly like a watcher polling on 300.
+            Watcher = new WatcherSettings
+            {
+                PollSeconds = Number(values, "watcher.poll_seconds"),
+                FreshnessSeconds = Number(values, "watcher.freshness_seconds"),
+                BackfillPages = Number(values, "watcher.backfill_pages"),
+                RecentDepth = Number(values, "watcher.recent_depth"),
+                DeletesMinutes = Number(values, "watcher.deletes_minutes"),
+                DigestHours = Number(values, "watcher.digest_hours"),
+                DigestMax = Number(values, "watcher.digest_max"),
+                OutputMaxChars = Number(values, "watcher.output_max_chars"),
+                MessageMaxChars = Number(values, "watcher.message_max_chars"),
+            },
+
+            // SPEC §3, §10: the [agent] section and every [category.*] are parsed where the
+            // free text of a description lives, so the `;` rule that holds for the numbers of
+            // [watcher] is not carried over to a sentence that contains one.
+            Agent = AgentSettings.Read(path),
+        };
+    }
+
+    /// <summary>
+    /// The <c>[server]</c> and <c>[watcher]</c> keys of the file, flattened to
+    /// <c>section.key</c>. The <c>[category.*]</c> descriptions pass through here too and are
+    /// cut at a <c>;</c> on the way — harmless, because nothing below reads them and
+    /// <see cref="AgentSettings"/> parses the file again for itself.
+    /// </summary>
+    private static Dictionary<string, string> Values(string path)
+    {
+        if (!File.Exists(path))
+        {
+            throw new CacheUnavailableException(
+                $"settings file '{path}' is missing — the watcher reads the layout of SPEC §2");
+        }
+
+        var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var section = string.Empty;
+
+        foreach (var raw in File.ReadAllLines(path, FileEncoding))
+        {
+            // SPEC §3 keeps a trailing `; comment` on the value lines of [watcher], so the
+            // number stops where the comment starts.
+            var line = raw.Split(';')[0].Trim();
+
+            if (line.StartsWith('[') && line.EndsWith(']'))
+            {
+                section = line[1..^1].Trim();
+            }
+            else if (line.IndexOf('=', StringComparison.Ordinal) is var at and > 0)
+            {
+                values[$"{section}.{line[..at].Trim()}"] = line[(at + 1)..].Trim();
+            }
+        }
+
+        return values;
+    }
+
+    private static string Text(IReadOnlyDictionary<string, string> values, string key) =>
+        values.TryGetValue(key, out var value) && value.Length > 0
+            ? value
+            : throw new CacheUnavailableException(
+                $"settings.ini has no '{key}' — the watcher does not start without it (SPEC §3)");
+
+    /// <summary>
+    /// A malformed url is a refusal and never an exception thrown out of the process: SPEC §11
+    /// wants a readable line on stderr, not a stack trace.
+    /// </summary>
+    private static Uri Url(IReadOnlyDictionary<string, string> values, string key) =>
+        Uri.TryCreate(Text(values, key), UriKind.Absolute, out var url)
+            ? url
+            : throw new CacheUnavailableException($"settings.ini has an unusable '{key}' (SPEC §3)");
+
+    private static int Number(IReadOnlyDictionary<string, string> values, string key) =>
+        int.TryParse(
+            Text(values, key),
+            NumberStyles.Integer,
+            CultureInfo.InvariantCulture,
+            out var number)
+            ? number
+            : throw new CacheUnavailableException(
+                $"settings.ini has a '{key}' that is not a number (SPEC §3)");
+}

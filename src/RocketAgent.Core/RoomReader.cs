@@ -1,0 +1,87 @@
+namespace RocketAgent.Core;
+
+/// <summary>
+/// The read path: cache first, then a freshness check (SPEC §6).
+/// <c>rooms.get</c> never participates here.
+/// </summary>
+public sealed class RoomReader
+{
+    private readonly IRoomStore _rooms;
+    private readonly IMessageStore _messages;
+    private readonly TailSync _tail;
+    private readonly IClock _clock;
+    private readonly WatcherSettings _settings;
+
+    public RoomReader(
+        IRoomStore rooms,
+        IMessageStore messages,
+        TailSync tail,
+        IClock clock,
+        WatcherSettings settings)
+    {
+        _rooms = rooms;
+        _messages = messages;
+        _tail = tail;
+        _clock = clock;
+        _settings = settings;
+    }
+
+    /// <summary>
+    /// Returns the cache; catches the tail up first when <c>checked_at</c> is older than
+    /// <c>now - freshness_seconds</c>. A room with <see cref="RoomAttention.Ignore"/> is
+    /// answered from cache without touching the server, and a room absent from
+    /// <c>rooms</c> does not exist for reading at all.
+    /// </summary>
+    public async Task<RoomTranscript> GetHistoryAsync(
+        string roomId,
+        int limit,
+        CancellationToken cancellationToken = default)
+    {
+        var room = _rooms.Find(roomId);
+        if (room is null)
+        {
+            // SPEC §6: the set of rooms is decided by rooms.get, which the reader may not call,
+            // so it can neither create a room nor initialise its watermarks. A refusal and never
+            // an empty transcript, which would read as "nobody wrote there".
+            throw new UnknownRoomException(roomId);
+        }
+
+        var source = TranscriptSource.Cache;
+
+        // SPEC §6: an ignored room is not caught up here either — the ban is policy, not a
+        // watcher detail, otherwise one question from the agent would walk around it.
+        if (room.Attention != RoomAttention.Ignore && !IsFresh(room))
+        {
+            await _tail.SyncRoomAsync(roomId, cancellationToken);
+            room = _rooms.Find(roomId)!;
+            source = TranscriptSource.Server;
+        }
+
+        var cached = _messages.ForRoom(roomId);
+
+        return new RoomTranscript
+        {
+            RoomId = roomId,
+
+            // SPEC §4, §11: the display name is the only name the human knows, and it is what
+            // the transcript header is built from.
+            RoomName = room.Fname ?? room.Name,
+            Kind = room.Kind,
+            Messages = cached.TakeLast(limit).ToList(),
+
+            // SPEC §6, §11: staleness and an uncovered range must never be invisible.
+            AsOf = room.CheckedAt,
+            Source = source,
+            CoverageFrom = room.SyncedFrom,
+            CoverageTo = cached.Count == 0 ? null : cached[^1].Ts,
+        };
+    }
+
+    /// <summary>
+    /// SPEC §6: <c>freshness_seconds</c> is a deduplication window, not a cache policy — it
+    /// exists so a burst of parallel tool calls in one agent turn is not five identical requests.
+    /// </summary>
+    private bool IsFresh(Room room) =>
+        room.CheckedAt is { } checkedAt
+        && checkedAt > _clock.UtcNow - TimeSpan.FromSeconds(_settings.FreshnessSeconds);
+}

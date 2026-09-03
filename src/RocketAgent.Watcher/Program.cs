@@ -54,7 +54,13 @@ public static class Program
 
             if (args.Length == 0)
             {
-                return await CollectAsync(settings, cache, log, root);
+                // SPEC §2: the toast icon comes out of the binary once, here, before the first
+                // tick — not on the way to a toast, where a refusal would arrive at whatever
+                // hour the first mention did. A resource missing from the build is a startup
+                // refusal like any other CacheUnavailableException.
+                var icon = await IconAsset.EnsureAsync(root);
+
+                return await CollectAsync(settings, cache, log, root, icon);
             }
 
             // A word that is none of the three is refused rather than quietly taken for one of
@@ -131,7 +137,8 @@ public static class Program
         WatcherHostSettings settings,
         SqliteCache cache,
         ILogSink log,
-        string root)
+        string root,
+        string iconPath)
     {
         var clock = new SystemClock();
         var delay = new SystemDelay();
@@ -157,7 +164,7 @@ public static class Program
         // below holds INotifier, so neither the tick nor the loop nor the queue knows which of
         // the three it got — and the queue is what makes the showing happen outside the tick.
         var toasts = new NotificationQueue(
-            WatcherPlatform.ToastDisplay(HostSystem.Current, new ProcessCommandLauncher(log)),
+            WatcherPlatform.ToastDisplay(HostSystem.Current, new ProcessCommandLauncher(log), iconPath),
             log);
 
         var agents = new AgentPipeline(

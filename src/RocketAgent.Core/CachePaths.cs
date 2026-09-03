@@ -25,12 +25,28 @@ public static class CachePaths
 
     public const string SettingsFileName = "settings.ini";
 
+    /// <inheritdoc cref="IconFile"/>
+    public const string IconFileName = "icon.png";
+
     /// <summary><c>&lt;appDataRoot&gt;\Igor Zviagintsev\Rocket Agent</c>.</summary>
     public static string ProductRoot(string appDataRoot) =>
         Path.Combine(appDataRoot, VendorFolder, ProductFolder);
 
     public static string SettingsFile(string appDataRoot) =>
         Path.Combine(ProductRoot(appDataRoot), SettingsFileName);
+
+    /// <summary>
+    /// <c>…\icon.png</c> — the toast icon, beside <c>settings.ini</c> in the product root and
+    /// deliberately not under <c>cache\</c> (SPEC §2).
+    ///
+    /// Everything under <c>cache\</c> can be asked for again: delete that folder and the next
+    /// tick re-fetches the rows and the files. The icon has no server behind it — it is
+    /// extracted out of the binary once (<see cref="IconAsset"/>) — so a cache wipe, which is a
+    /// supported way out of a corrupt database, would take it and nothing would ever bring it
+    /// back. Every toast afterwards would silently lose its picture.
+    /// </summary>
+    public static string IconFile(string appDataRoot) =>
+        Path.Combine(ProductRoot(appDataRoot), IconFileName);
 
     /// <summary><c>…\cache\rocket.db</c> — the one file both binaries share (SPEC §1, §2).</summary>
     public static string DatabaseFile(string appDataRoot) =>

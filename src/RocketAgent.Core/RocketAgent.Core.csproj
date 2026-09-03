@@ -10,4 +10,19 @@
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.11" />
   </ItemGroup>
 
+  <!--
+    SPEC §2: the toast icon travels inside the binary and is extracted once at startup. A
+    single-file publish has no assets/ folder beside the executable, so an icon read from next to
+    the exe would be missing in exactly the build a human installs.
+
+    LogicalName is stated rather than left to the SDK: the default is derived from the path the
+    file sits at, so moving assets/ would rename the resource and break IconAsset at run time,
+    where nothing checks it.
+  -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\assets\icon-256.png">
+      <LogicalName>RocketAgent.Core.assets.icon-256.png</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
+
 </Project>

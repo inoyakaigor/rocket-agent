@@ -26,6 +26,15 @@ public sealed class WindowsToastDisplay : IToastDisplay
     /// <summary>The AUMID this display signs its toasts with (SPEC §2).</summary>
     public const string Aumid = ToastIdentity.Aumid;
 
+    /// <param name="iconPath">
+    /// The icon extracted out of the binary at startup (<see cref="IconAsset"/>) — the same file
+    /// the Linux branch hands to <c>notify-send -i</c>.
+    /// </param>
+    public WindowsToastDisplay(string iconPath) => IconPath = iconPath;
+
+    /// <inheritdoc cref="WindowsToastDisplay(string)"/>
+    public string IconPath { get; }
+
     public Task ShowAsync(Notification notification, CancellationToken cancellationToken = default)
     {
 #if WINDOWS
@@ -33,10 +42,15 @@ public sealed class WindowsToastDisplay : IToastDisplay
         // is shown (SPEC §2), and the native API is the one of the three that can lay them out
         // as a title and a body rather than as one string.
         //
+        // The picture is the same extracted icon.png Linux points notify-send at, given as a
+        // file URI because that is what the toast XML takes — appLogoOverride is the one slot in
+        // the native toast for an image of the sender's own.
+        //
         // Which AUMID the toast goes out under is not stated here: the toolkit reads it off the
         // Start-Menu shortcut that `install` stamped (SPEC §2, ScheduledTaskAutostart), which is
         // exactly why the shortcut is not decoration.
         new ToastContentBuilder()
+            .AddAppLogoOverride(new Uri(IconPath))
             .AddText(notification.Room)
             .AddText(notification.Text)
             .Show();

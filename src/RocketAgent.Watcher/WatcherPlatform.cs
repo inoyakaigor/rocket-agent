@@ -21,12 +21,22 @@ public static class WatcherPlatform
     /// command line — a composition that reached for PowerShell there would be the decision the
     /// spec has just reversed.
     /// </summary>
-    public static IToastDisplay ToastDisplay(HostPlatform platform, ICommandLauncher launcher) =>
+    /// <param name="iconPath">
+    /// The icon extracted out of the binary at startup (<see cref="IconAsset"/>). Required and
+    /// not defaulted on purpose: two of the three branches put it on the toast, and a
+    /// composition root that forgot it has to fail to compile rather than show iconless toasts
+    /// at three in the morning with nobody told why.
+    ///
+    /// macOS takes no icon at all — <c>osascript display notification</c> has nowhere to put one
+    /// (SPEC §2) — so the argument goes unused on that branch, which is the honest shape of the
+    /// limitation rather than a sign it is in the wrong place.
+    /// </param>
+    public static IToastDisplay ToastDisplay(HostPlatform platform, ICommandLauncher launcher, string iconPath) =>
         platform switch
         {
-            HostPlatform.Windows => new WindowsToastDisplay(),
+            HostPlatform.Windows => new WindowsToastDisplay(iconPath),
             HostPlatform.MacOs => new CommandToastDisplay(new OsascriptToast(), launcher),
-            HostPlatform.Linux => new CommandToastDisplay(new NotifySendToast(), launcher),
+            HostPlatform.Linux => new CommandToastDisplay(new NotifySendToast(iconPath), launcher),
             _ => throw new ArgumentOutOfRangeException(nameof(platform), platform, "no toast for this system"),
         };
 

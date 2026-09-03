@@ -13,6 +13,13 @@
     <AssemblyName>rocket-watcher</AssemblyName>
     <RootNamespace>RocketAgent.Watcher</RootNamespace>
     <InvariantGlobalization>true</InvariantGlobalization>
+
+    <!--
+      The icon the shell shows for the executable itself, taken from the same drawing the toast
+      uses (SPEC §2). A path relative to this project file, so the build does not depend on
+      where the repository sits.
+    -->
+    <ApplicationIcon>..\..\assets\icon.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>

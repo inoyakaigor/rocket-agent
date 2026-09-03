@@ -68,7 +68,7 @@ public sealed class ToastDeliveryTests
     [Fact]
     public void WindowsToastIsShownByTheNativeApiAndNotByACommand()
     {
-        var display = WatcherPlatform.ToastDisplay(HostPlatform.Windows, new RecordingLauncher());
+        var display = WatcherPlatform.ToastDisplay(HostPlatform.Windows, new RecordingLauncher(), IconPath);
 
         Assert.IsType<WindowsToastDisplay>(display);
     }
@@ -158,12 +158,15 @@ public sealed class ToastDeliveryTests
     public async Task WindowsToastRefusesLoudlyOnABuildWithoutTheWindowsApi()
     {
         await Assert.ThrowsAsync<PlatformNotSupportedException>(
-            () => new WindowsToastDisplay().ShowAsync(Toast));
+            () => new WindowsToastDisplay(IconPath).ShowAsync(Toast));
     }
+
+    /// <summary>The icon the composition root hands the toast tool (SPEC §2, ToastIconTests).</summary>
+    private const string IconPath = @"X:\fake-appdata\Igor Zviagintsev\Rocket Agent\icon.png";
 
     /// <summary>The queue of SPEC §2 over the tool of the given system.</summary>
     private static NotificationQueue Queue(HostPlatform platform, RecordingLauncher launcher, CollectingLog log) =>
-        new(WatcherPlatform.ToastDisplay(platform, launcher), log);
+        new(WatcherPlatform.ToastDisplay(platform, launcher, IconPath), log);
 
     /// <summary>Posts one toast and lets the host show it, exactly as the loop would.</summary>
     private static async Task ShownAsync(

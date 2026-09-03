@@ -24,6 +24,34 @@ public sealed class CacheLocationTests
             CachePaths.SettingsFile(Root));
     }
 
+    /// <summary>
+    /// SPEC §2: the toast icon sits beside <c>settings.ini</c>, in the product root itself.
+    /// It is extracted out of the binary once and there is no server to ask for it again, so it
+    /// is not cache and must not live where cache lives.
+    /// </summary>
+    [Fact]
+    public void IconFileSitsInTheProductRootBesideTheSettings()
+    {
+        Assert.Equal(
+            Path.Combine(Root, "Igor Zviagintsev", "Rocket Agent", "icon.png"),
+            CachePaths.IconFile(Root));
+    }
+
+    /// <summary>
+    /// The same rule from the side that would break. Everything under <c>cache/</c> is
+    /// re-fetchable, which is what makes deleting that folder a supported way out of a corrupt
+    /// database; an icon in there would be deleted with it and never come back, and every toast
+    /// afterwards would silently lose its picture.
+    /// </summary>
+    [Fact]
+    public void IconFileIsNotUnderTheCacheFolder()
+    {
+        Assert.DoesNotContain(
+            Path.Combine("Rocket Agent", "cache"),
+            CachePaths.IconFile(Root),
+            StringComparison.Ordinal);
+    }
+
     /// <summary>One file, shared by both binaries (SPEC §1, §2).</summary>
     [Fact]
     public void DatabaseFileSitsInTheCacheFolder()

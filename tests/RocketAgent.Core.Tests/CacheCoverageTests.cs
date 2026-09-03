@@ -8,6 +8,7 @@ namespace RocketAgent.Core.Tests;
 /// message older than the coverage, and reading the column as a minimum would silently widen
 /// the promise onto a range nobody read.
 /// </summary>
+[Collection(SqliteTests.Name)]
 public sealed class CacheCoverageTests
 {
     [Fact]

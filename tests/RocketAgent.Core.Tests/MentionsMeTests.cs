@@ -13,6 +13,7 @@ namespace RocketAgent.Core.Tests;
 /// (<c>Everyone</c>) without being addressed to him, and only <c>Personal</c> raises a toast and
 /// enters the classification queue (§9, steps 5–7).
 /// </summary>
+[Collection(SqliteTests.Name)]
 public sealed class MentionsMeTests
 {
     private const string ChannelId = "room-env-staging";

@@ -8,6 +8,7 @@ namespace RocketAgent.Core.Tests;
 /// "Отчёт" with "отчёт", and for correspondence that is almost entirely in Russian that would
 /// be a search working every other time and looking like a random bug.
 /// </summary>
+[Collection(SqliteTests.Name)]
 public sealed class CacheSearchTests
 {
     /// <summary>The rule in its plainest form: "Отчёт" is found by "отчёт" (SPEC §4).</summary>

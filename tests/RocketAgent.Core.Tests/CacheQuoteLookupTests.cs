@@ -8,6 +8,7 @@ namespace RocketAgent.Core.Tests;
 /// and this is the production path behind it: the rest of the tranche exercises the in-memory
 /// store, so without these the SQLite implementation of that step is unverified.
 /// </summary>
+[Collection(SqliteTests.Name)]
 public sealed class CacheQuoteLookupTests
 {
     private const string LinkedId = "mrcEQZjQMydBNwu8Y";

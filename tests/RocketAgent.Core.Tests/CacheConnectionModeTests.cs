@@ -6,6 +6,7 @@ namespace RocketAgent.Core.Tests;
 /// SPEC §1 — one file, WAL, <c>busy_timeout=5000</c>, two writers and no coordination
 /// between them.
 /// </summary>
+[Collection(SqliteTests.Name)]
 public sealed class CacheConnectionModeTests
 {
     /// <summary>Two writers on one file only work because of WAL (SPEC §1).</summary>

@@ -8,6 +8,7 @@ namespace RocketAgent.Core.Tests;
 /// <c>raw</c>, <c>mentions_me</c>. <c>ts</c> is not among them, and that is what keeps
 /// sorting and coverage from drifting.
 /// </summary>
+[Collection(SqliteTests.Name)]
 public sealed class CacheMessageWriteTests
 {
     private const string Id = "msg-edited";

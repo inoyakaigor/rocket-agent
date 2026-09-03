@@ -8,6 +8,7 @@ namespace RocketAgent.Core.Tests;
 /// test that takes its expectation from the thing it checks cannot notice that thing being
 /// wrong.
 /// </summary>
+[Collection(SqliteTests.Name)]
 public sealed class SchemaOwnershipTests
 {
     [Fact]

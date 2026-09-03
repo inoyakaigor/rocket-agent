@@ -10,6 +10,7 @@ namespace RocketAgent.Core.Tests;
 /// normalisation is not tidiness — it is what makes <c>ts BETWEEN</c>, <c>MIN(ts)</c> and
 /// <c>MAX(ts)</c> mean anything.
 /// </summary>
+[Collection(SqliteTests.Name)]
 public sealed class CacheTimeNormalisationTests
 {
     private const string Normalised = "2026-08-15T16:08:12.933Z";

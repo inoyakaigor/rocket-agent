@@ -3,14 +3,15 @@ using RocketAgent.Core.Tests.Fakes;
 namespace RocketAgent.Core.Tests;
 
 /// <summary>
-/// SPEC §2 — the picture on the toast, and where it comes from.
+/// SPEC §2 — the pictures on the toast, which one goes on which toast, and where they come from.
 ///
-/// The icon travels inside the binary as an embedded resource and is extracted once to
-/// <c>&lt;корень&gt;/icon.png</c>. The reason is the shipped build and not convenience: under a
-/// single-file publish there is no <c>assets/</c> folder beside the executable, so an icon read
-/// from next to the exe would be missing in exactly the build a human installs. One extraction
-/// and one path also keep this off the closed list of three platform branches (SPEC §2): both
-/// command-driven tools read the same file, so no fourth branch is opened.
+/// Both travel inside the binary as embedded resources and are extracted once, to
+/// <c>&lt;корень&gt;/icon.png</c> and <c>&lt;корень&gt;/mascot.png</c>. The reason is the shipped
+/// build and not convenience: under a single-file publish there is no <c>assets/</c> folder
+/// beside the executable, so a picture read from next to the exe would be missing in exactly the
+/// build a human installs. One extraction and one path also keep this off the closed list of
+/// three platform branches (SPEC §2): both command-driven tools read the same files, so no
+/// fourth branch is opened.
 ///
 /// Nothing here reaches a screen and nothing starts a process: the extraction is checked on a
 /// throwaway root under <see cref="Path.GetTempPath"/>, and the two command tools are asked what
@@ -30,6 +31,7 @@ public sealed class ToastIconTests
 
     private static readonly Notification Toast = new()
     {
+        Kind = NotificationKind.Message,
         Room = "CRM Фронтенд",
         Text = "@i.zviagintsev посмотри падение сборки",
     };
@@ -112,7 +114,7 @@ public sealed class ToastIconTests
         using var root = new TempDataRoot();
 
         var thrown = await Assert.ThrowsAsync<CacheUnavailableException>(
-            () => IconAsset.EnsureAsync(root.Root, MissingResource, CancellationToken.None));
+            () => IconAsset.EnsureAsync(MissingResource, IconPathUnder(root.Root), CancellationToken.None));
 
         Assert.Contains("no-such-icon", thrown.Message, StringComparison.Ordinal);
     }
@@ -128,37 +130,123 @@ public sealed class ToastIconTests
         using var root = new TempDataRoot();
 
         await Record.ExceptionAsync(
-            () => IconAsset.EnsureAsync(root.Root, MissingResource, CancellationToken.None));
+            () => IconAsset.EnsureAsync(MissingResource, IconPathUnder(root.Root), CancellationToken.None));
 
         Assert.False(File.Exists(IconPathUnder(root.Root)));
     }
 
     /// <summary>
-    /// SPEC §2, Linux: <c>notify-send -i &lt;путь&gt; -- &lt;комната&gt; &lt;текст&gt;</c>. The whole
-    /// sequence is asserted in order because order is the command: <c>-i</c> after <c>--</c>
-    /// would be shown as a third line of text, and the path without <c>-i</c> in front of it
-    /// would be read as the title.
+    /// The mascot travels the same way and for the same reason. A picture that only exists in
+    /// <c>assets/</c> is a picture the installed build does not have, and the toast that lost it
+    /// says nothing about the loss — it is simply shown without one.
     /// </summary>
     [Fact]
-    public void LinuxToastNamesTheIconBeforeTheGuardAndTheTexts()
+    public async Task MascotIsExtractedOutOfTheBinaryToTheProductRoot()
     {
-        var command = new NotifySendToast(FakeIcon).For(Toast);
+        using var root = new TempDataRoot();
 
-        Assert.Equal(NotifySendToast.Executable, command.FileName);
-        Assert.Equal<string>(["-i", FakeIcon, "--", Toast.Room, Toast.Text], command.Arguments);
+        var pictures = await ToastPictures.EnsureAsync(root.Root, CancellationToken.None);
+
+        Assert.Equal(MascotPathUnder(root.Root), pictures.MascotPath);
+        Assert.True(File.Exists(pictures.MascotPath));
+    }
+
+    /// <inheritdoc cref="ExtractedIconIsAPng"/>
+    [Fact]
+    public async Task ExtractedMascotIsAPng()
+    {
+        using var root = new TempDataRoot();
+        var pictures = await ToastPictures.EnsureAsync(root.Root, CancellationToken.None);
+
+        var bytes = await File.ReadAllBytesAsync(pictures.MascotPath);
+
+        Assert.Equal(PngSignature, bytes[..PngSignature.Length]);
     }
 
     /// <summary>
-    /// The guard survives the icon. <c>--</c> is what keeps a room whose name starts with a dash
-    /// from being read as an option and the toast refused outright — adding options in front of
-    /// it must not be an occasion to drop it.
+    /// Two files and not one written twice. The whole point of the mascot is that a toast from
+    /// the agent does not look like a toast from a person, and two names pointing at the same
+    /// bytes would pass every other test here.
+    /// </summary>
+    [Fact]
+    public async Task MascotAndProductIconAreTwoDifferentPictures()
+    {
+        using var root = new TempDataRoot();
+
+        var pictures = await ToastPictures.EnsureAsync(root.Root, CancellationToken.None);
+
+        Assert.NotEqual(
+            await File.ReadAllBytesAsync(pictures.IconPath),
+            await File.ReadAllBytesAsync(pictures.MascotPath));
+    }
+
+    /// <summary>
+    /// A message was written by a person, and the product icon is what the reader has learned to
+    /// read as "somebody is writing to you" (SPEC §2).
+    /// </summary>
+    [Fact]
+    public void MessageToastCarriesTheProductIcon()
+    {
+        Assert.Equal(Pictures.IconPath, Pictures.For(NotificationKind.Message));
+    }
+
+    /// <summary>
+    /// And everything the agent raises carries the mascot, whichever way the run ended: the
+    /// picture answers "who is writing", the title answers "what happened", and splitting the
+    /// three endings across pictures would leave the reader decoding both.
+    /// </summary>
+    [Theory]
+    [InlineData(NotificationKind.AgentDone)]
+    [InlineData(NotificationKind.AgentWaitingUser)]
+    [InlineData(NotificationKind.AgentFailed)]
+    public void ToastFromTheAgentCarriesTheMascot(NotificationKind kind)
+    {
+        Assert.Equal(Pictures.MascotPath, Pictures.For(kind));
+    }
+
+    /// <summary>
+    /// SPEC §2, Linux: <c>notify-send -i &lt;путь&gt; -- &lt;заголовок&gt; &lt;тело&gt;</c>. The
+    /// whole sequence is asserted in order because order is the command: <c>-i</c> after
+    /// <c>--</c> would be shown as a third line of text, and the path without <c>-i</c> in front
+    /// of it would be read as the summary.
+    /// </summary>
+    [Fact]
+    public void LinuxToastNamesThePictureBeforeTheGuardAndTheTexts()
+    {
+        var command = new NotifySendToast(Pictures).For(Toast);
+
+        Assert.Equal(NotifySendToast.Executable, command.FileName);
+        Assert.Equal<string>(
+            ["-i", Pictures.IconPath, "--", "Новое сообщение", $"{Toast.Room}\n{Toast.Text}"],
+            command.Arguments);
+    }
+
+    /// <summary>
+    /// And the picture <c>-i</c> points at is the one the kind chose, or the mascot is a file on
+    /// disk that nothing ever shows.
+    /// </summary>
+    [Fact]
+    public void LinuxToastFromTheAgentPointsNotifySendAtTheMascot()
+    {
+        var command = new NotifySendToast(Pictures).For(Toast with { Kind = NotificationKind.AgentFailed });
+
+        Assert.Equal("-i", command.Arguments[0]);
+        Assert.Equal(Pictures.MascotPath, command.Arguments[1]);
+    }
+
+    /// <summary>
+    /// The guard survives the picture. <c>--</c> is what keeps a body that starts with a dash —
+    /// a room named <c>-critical</c> opens one — from being read as an option and the toast
+    /// refused outright; adding options in front of it must not be an occasion to drop it.
     /// </summary>
     [Fact]
     public void RoomNameStartingWithADashIsStillATextAndNotAnOption()
     {
-        var command = new NotifySendToast(FakeIcon).For(Toast with { Room = "-critical" });
+        var command = new NotifySendToast(Pictures).For(Toast with { Room = "-critical" });
 
-        Assert.Equal<string>(["-i", FakeIcon, "--", "-critical", Toast.Text], command.Arguments);
+        Assert.Equal<string>(
+            ["-i", Pictures.IconPath, "--", "Новое сообщение", $"-critical\n{Toast.Text}"],
+            command.Arguments);
     }
 
     /// <summary>
@@ -181,22 +269,32 @@ public sealed class ToastIconTests
     }
 
     /// <summary>
-    /// The icon path as it is handed to <c>notify-send</c>, spelled out rather than taken from
-    /// <see cref="CachePaths"/>: a test that reads its expectation off the code under test
-    /// cannot notice that code being wrong.
+    /// The two pictures as the composition root hands them to a toast tool, spelled out rather
+    /// than taken from <see cref="CachePaths"/>: a test that reads its expectation off the code
+    /// under test cannot notice that code being wrong.
     /// </summary>
-    private static string FakeIcon => IconPathUnder(FakeRoot);
+    private static readonly ToastPictures Pictures = new()
+    {
+        IconPath = IconPathUnder(FakeRoot),
+        MascotPath = MascotPathUnder(FakeRoot),
+    };
 
-    /// <inheritdoc cref="FakeIcon"/>
-    private static string IconPathUnder(string appDataRoot) =>
-        Path.Combine(appDataRoot, "Igor Zviagintsev", "Rocket Agent", "icon.png");
+    /// <inheritdoc cref="Pictures"/>
+    private static string IconPathUnder(string appDataRoot) => PathUnder(appDataRoot, "icon.png");
+
+    /// <inheritdoc cref="Pictures"/>
+    private static string MascotPathUnder(string appDataRoot) => PathUnder(appDataRoot, "mascot.png");
+
+    /// <inheritdoc cref="Pictures"/>
+    private static string PathUnder(string appDataRoot, string fileName) =>
+        Path.Combine(appDataRoot, "Igor Zviagintsev", "Rocket Agent", fileName);
 
     /// <summary>
     /// The extraction as the watcher asks for it. The token is passed explicitly so this call
     /// says what the signature is rather than leaning on a default.
     /// </summary>
     private static Task<string> EnsuredAsync(string appDataRoot) =>
-        IconAsset.EnsureAsync(appDataRoot, CancellationToken.None);
+        IconAsset.EnsureIconAsync(appDataRoot, CancellationToken.None);
 
     /// <summary>
     /// Bytes of the given length that no extraction would ever produce — the marker that proves

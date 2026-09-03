@@ -253,11 +253,28 @@ public sealed class AgentPipeline : IAgentQueue
         {
             // SPEC §2: posted and not shown — the system tool is reached by the host beside the
             // loop, so a slow toast cannot hold up the run behind this one.
-            _notifier.Post(Notification.About(room, finished.Report));
+            _notifier.Post(Notification.About(room, finished.Report, KindOf(finished.Status)));
         }
 
         return finished;
     }
+
+    /// <summary>
+    /// The ending of a run as the toast titles it (SPEC §2). Three endings and three titles: a
+    /// run waiting for the human is a request and not a report, and a failure wearing the title
+    /// of a finished run is a message he stops looking at.
+    ///
+    /// The two statuses a run is never announced in — <see cref="RunStatus.Pending"/> and
+    /// <see cref="RunStatus.Running"/> — are a refusal rather than a fifth title. Announcing
+    /// one would mean a run was reported finished while it was still going.
+    /// </summary>
+    private static NotificationKind KindOf(RunStatus status) => status switch
+    {
+        RunStatus.Done => NotificationKind.AgentDone,
+        RunStatus.WaitingUser => NotificationKind.AgentWaitingUser,
+        RunStatus.Failed => NotificationKind.AgentFailed,
+        _ => throw new ArgumentOutOfRangeException(nameof(status), status, "an unfinished run raises no toast"),
+    };
 
     /// <summary>
     /// Every run still sitting in the queue, one after another. Deliberately not part of

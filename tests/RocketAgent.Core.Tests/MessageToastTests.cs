@@ -78,6 +78,32 @@ public sealed class MessageToastTests
         Assert.Equal(Display, world.Notifications.Posted.Single().Room);
     }
 
+    /// <summary>
+    /// SPEC §2: the toast says what kind of thing happened before it says anything else. Without
+    /// a title of its own the Windows toast fills the line with the name of the executable —
+    /// which the reader already knows and cannot act on.
+    /// </summary>
+    [Fact]
+    public async Task ToastAboutAMessageIsTitledAsANewMessage()
+    {
+        var world = WorldWithIncoming(ServerJson.PersonMention(TestWorld.MyUserId));
+
+        await world.Watcher.RunAsync();
+
+        Assert.Equal(NotificationKind.Message, world.Notifications.Posted.Single().Kind);
+    }
+
+    /// <inheritdoc cref="ToastAboutAMessageIsTitledAsANewMessage"/>
+    [Fact]
+    public async Task TitleOfAMessageToastIsTheWordingOfSpec2()
+    {
+        var world = WorldWithIncoming(ServerJson.PersonMention(TestWorld.MyUserId));
+
+        await world.Watcher.RunAsync();
+
+        Assert.Equal("Новое сообщение", world.Notifications.Posted.Single().Title);
+    }
+
     /// <summary>And the gist, or the toast says only that something happened somewhere.</summary>
     [Fact]
     public async Task ToastCarriesTheGistOfTheMessage()

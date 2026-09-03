@@ -11,9 +11,13 @@
   </ItemGroup>
 
   <!--
-    SPEC §2: the toast icon travels inside the binary and is extracted once at startup. A
-    single-file publish has no assets/ folder beside the executable, so an icon read from next to
-    the exe would be missing in exactly the build a human installs.
+    SPEC §2: the toast pictures travel inside the binary and are extracted once at startup. A
+    single-file publish has no assets/ folder beside the executable, so a picture read from next
+    to the exe would be missing in exactly the build a human installs.
+
+    Two of them: the product icon for a message a person wrote, the mascot for everything the
+    agent raises — without it a report from the agent looks exactly like a message from a
+    colleague.
 
     LogicalName is stated rather than left to the SDK: the default is derived from the path the
     file sits at, so moving assets/ would rename the resource and break IconAsset at run time,
@@ -22,6 +26,9 @@
   <ItemGroup>
     <EmbeddedResource Include="..\..\assets\icon-256.png">
       <LogicalName>RocketAgent.Core.assets.icon-256.png</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\..\assets\mascot-256.png">
+      <LogicalName>RocketAgent.Core.assets.mascot-256.png</LogicalName>
     </EmbeddedResource>
   </ItemGroup>
 

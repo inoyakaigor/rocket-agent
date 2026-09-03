@@ -19,6 +19,7 @@ public sealed class ToastDeliveryTests
 {
     private static readonly Notification Toast = new()
     {
+        Kind = NotificationKind.Message,
         Room = "CRM Фронтенд",
         Text = "@i.zviagintsev посмотри падение сборки",
     };
@@ -61,6 +62,41 @@ public sealed class ToastDeliveryTests
     }
 
     /// <summary>
+    /// SPEC §2: the title is the first positional argument of <c>notify-send</c> — its summary —
+    /// and the room and the gist follow it in the body. Where the two land is the whole of bug
+    /// 01 on this system: a body handed over as the summary would leave the toast titled by the
+    /// gist and the kind nowhere.
+    /// </summary>
+    [Fact]
+    public async Task LinuxToastPutsTheKindWhereNotifySendPutsTheSummary()
+    {
+        var launcher = new RecordingLauncher();
+
+        await ShownAsync(HostPlatform.Linux, launcher);
+
+        var arguments = launcher.Started.Single().Arguments;
+        Assert.Equal("Новое сообщение", arguments[^2]);
+        Assert.Equal($"{Toast.Room}\n{Toast.Text}", arguments[^1]);
+    }
+
+    /// <summary>
+    /// SPEC §2, macOS: <c>display notification</c> takes a title and a subtitle as well as the
+    /// body, so the same three parts land in three slots there — the kind on top, the room under
+    /// it, the gist in the body.
+    /// </summary>
+    [Fact]
+    public async Task MacOsToastPutsTheKindInTheTitleAndTheRoomInTheSubtitle()
+    {
+        var launcher = new RecordingLauncher();
+
+        await ShownAsync(HostPlatform.MacOs, launcher);
+
+        var script = launcher.Started.Single().Arguments[^1];
+        Assert.Contains("with title \"Новое сообщение\"", script, StringComparison.Ordinal);
+        Assert.Contains("subtitle \"CRM Фронтенд\"", script, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// SPEC §2 as it now stands: on Windows the toast is the native API, not a command line. A
     /// composition that reached for PowerShell here would be the decision the spec has just
     /// reversed.
@@ -68,7 +104,7 @@ public sealed class ToastDeliveryTests
     [Fact]
     public void WindowsToastIsShownByTheNativeApiAndNotByACommand()
     {
-        var display = WatcherPlatform.ToastDisplay(HostPlatform.Windows, new RecordingLauncher(), IconPath);
+        var display = WatcherPlatform.ToastDisplay(HostPlatform.Windows, new RecordingLauncher(), Pictures);
 
         Assert.IsType<WindowsToastDisplay>(display);
     }
@@ -158,15 +194,19 @@ public sealed class ToastDeliveryTests
     public async Task WindowsToastRefusesLoudlyOnABuildWithoutTheWindowsApi()
     {
         await Assert.ThrowsAsync<PlatformNotSupportedException>(
-            () => new WindowsToastDisplay(IconPath).ShowAsync(Toast));
+            () => new WindowsToastDisplay(Pictures).ShowAsync(Toast));
     }
 
-    /// <summary>The icon the composition root hands the toast tool (SPEC §2, ToastIconTests).</summary>
-    private const string IconPath = @"X:\fake-appdata\Igor Zviagintsev\Rocket Agent\icon.png";
+    /// <summary>The pictures the composition root hands the toast tool (SPEC §2, ToastIconTests).</summary>
+    private static readonly ToastPictures Pictures = new()
+    {
+        IconPath = @"X:\fake-appdata\Igor Zviagintsev\Rocket Agent\icon.png",
+        MascotPath = @"X:\fake-appdata\Igor Zviagintsev\Rocket Agent\mascot.png",
+    };
 
     /// <summary>The queue of SPEC §2 over the tool of the given system.</summary>
     private static NotificationQueue Queue(HostPlatform platform, RecordingLauncher launcher, CollectingLog log) =>
-        new(WatcherPlatform.ToastDisplay(platform, launcher, IconPath), log);
+        new(WatcherPlatform.ToastDisplay(platform, launcher, Pictures), log);
 
     /// <summary>Posts one toast and lets the host show it, exactly as the loop would.</summary>
     private static async Task ShownAsync(

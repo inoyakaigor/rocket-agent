@@ -167,7 +167,7 @@ public sealed class WatcherTick : IWatcherTick
         {
             // SPEC §2: posting costs nothing and starts nothing — the system tool is reached by
             // the host beside the loop, so a slow toast cannot push the next rooms.get out.
-            _notifier.Post(Notification.About(room, message.Text));
+            _notifier.Post(Notification.About(room, message.Text, NotificationKind.Message));
         }
     }
 

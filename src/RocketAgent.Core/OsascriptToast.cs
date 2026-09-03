@@ -8,11 +8,11 @@ public sealed class OsascriptToast : IToastCommand
     public const string Executable = "osascript";
 
     /// <summary>
-    /// The room is the title and the gist is the body, as on the other two systems: SPEC §2
-    /// gives the toast both, and a notification carrying only a title says a thing happened
-    /// somewhere.
+    /// The kind is the title, the room is the subtitle and the gist is the body, which is the
+    /// same three-part toast the other two systems show (SPEC §2). <c>display notification</c>
+    /// has exactly these three slots, so nothing has to share a line here.
     ///
-    /// The script is one argument and the two strings are quoted into it, so nothing has to be
+    /// The script is one argument and the three strings are quoted into it, so nothing has to be
     /// escaped for a shell — <c>osascript</c> is started directly and there is no shell in the
     /// way. What does have to be escaped is AppleScript's own string syntax.
     /// </summary>
@@ -22,7 +22,9 @@ public sealed class OsascriptToast : IToastCommand
         Arguments =
         [
             "-e",
-            $"display notification {Quoted(notification.Text)} with title {Quoted(notification.Room)}",
+            $"display notification {Quoted(notification.Text)} "
+                + $"with title {Quoted(notification.Title)} "
+                + $"subtitle {Quoted(notification.Room)}",
         ],
     };
 

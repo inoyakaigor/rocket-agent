@@ -26,23 +26,26 @@ public sealed class WindowsToastDisplay : IToastDisplay
     /// <summary>The AUMID this display signs its toasts with (SPEC §2).</summary>
     public const string Aumid = ToastIdentity.Aumid;
 
-    /// <param name="iconPath">
-    /// The icon extracted out of the binary at startup (<see cref="IconAsset"/>) — the same file
-    /// the Linux branch hands to <c>notify-send -i</c>.
+    /// <param name="pictures">
+    /// The pictures extracted out of the binary at startup (<see cref="IconAsset"/>) — the same
+    /// files the Linux branch hands to <c>notify-send -i</c>. Which one a toast gets is
+    /// <see cref="ToastPictures.For"/>, so this branch cannot answer "is this the agent writing"
+    /// differently from the other two.
     /// </param>
-    public WindowsToastDisplay(string iconPath) => IconPath = iconPath;
+    public WindowsToastDisplay(ToastPictures pictures) => Pictures = pictures;
 
-    /// <inheritdoc cref="WindowsToastDisplay(string)"/>
-    public string IconPath { get; }
+    /// <inheritdoc cref="WindowsToastDisplay(ToastPictures)"/>
+    public ToastPictures Pictures { get; }
 
     public Task ShowAsync(Notification notification, CancellationToken cancellationToken = default)
     {
 #if WINDOWS
-        // Two lines of text, the room first: the toast carries the room and the gist wherever it
-        // is shown (SPEC §2), and the native API is the one of the three that can lay them out
-        // as a title and a body rather than as one string.
+        // Three lines of text: the kind, then the room, then the gist. The first AddText is the
+        // toast's title — the line Windows fills with the name of the executable when nothing
+        // else claims it — and the room stands above the gist because where it happened is what
+        // a reader takes off a toast that is on screen for five seconds.
         //
-        // The picture is the same extracted icon.png Linux points notify-send at, given as a
+        // The picture is one of the two extracted files Linux points notify-send at, given as a
         // file URI because that is what the toast XML takes — appLogoOverride is the one slot in
         // the native toast for an image of the sender's own.
         //
@@ -50,7 +53,8 @@ public sealed class WindowsToastDisplay : IToastDisplay
         // Start-Menu shortcut that `install` stamped (SPEC §2, ScheduledTaskAutostart), which is
         // exactly why the shortcut is not decoration.
         new ToastContentBuilder()
-            .AddAppLogoOverride(new Uri(IconPath))
+            .AddAppLogoOverride(new Uri(Pictures.For(notification.Kind)))
+            .AddText(notification.Title)
             .AddText(notification.Room)
             .AddText(notification.Text)
             .Show();

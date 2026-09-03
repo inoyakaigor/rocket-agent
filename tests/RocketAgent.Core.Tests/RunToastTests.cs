@@ -62,6 +62,73 @@ public sealed class RunToastTests
         Assert.Single(world.Notifications.Posted);
     }
 
+    /// <summary>
+    /// SPEC §2: the three endings of a run are three different titles. Urgency is the one thing
+    /// the reader takes off a toast before he has read a word of the report, and the title is
+    /// the only line that carries it.
+    /// </summary>
+    [Fact]
+    public async Task ToastOfAFinishedExecuteRunSaysTheAgentDidTheWork()
+    {
+        var world = await RunWithCategoryAsync("action");
+
+        Assert.Equal(NotificationKind.AgentDone, world.Notifications.Posted.Single().Kind);
+        Assert.Equal("Агент выполнил", world.Notifications.Posted.Single().Title);
+    }
+
+    /// <summary>
+    /// SPEC §10: <c>notify</c> runs no executor, and its toast is titled like the run that did.
+    /// The reader is told the agent is finished and what it has to say; which of the two modes
+    /// the category was written with is a difference he cannot act on, and a fifth title for it
+    /// would be one more line to read before the report.
+    /// </summary>
+    [Fact]
+    public async Task ToastOfANotifyRunIsTitledLikeAnyOtherFinishedRun()
+    {
+        var world = await RunWithCategoryAsync("notice");
+
+        Assert.Equal("Агент выполнил", world.Notifications.Posted.Single().Title);
+    }
+
+    /// <inheritdoc cref="ToastOfAFinishedExecuteRunSaysTheAgentDidTheWork"/>
+    [Fact]
+    public async Task ToastOfARunWaitingForTheUserAsksForHisDecision()
+    {
+        var world = await RunWithCategoryAsync("question");
+
+        Assert.Equal(NotificationKind.AgentWaitingUser, world.Notifications.Posted.Single().Kind);
+        Assert.Equal("Нужно ваше решение", world.Notifications.Posted.Single().Title);
+    }
+
+    /// <summary>
+    /// An unrecognised category ends <c>waiting_user</c> (SPEC §10) and is titled by that ending
+    /// and not by its cause: what the human has to do about it is the same, and the reason is in
+    /// the report under the title.
+    /// </summary>
+    [Fact]
+    public async Task ToastOfAnUnrecognisedCategoryAlsoAsksForADecision()
+    {
+        var world = await RunWithCategoryAsync("нечто-новое");
+
+        Assert.Equal("Нужно ваше решение", world.Notifications.Posted.Single().Title);
+    }
+
+    /// <summary>
+    /// SPEC §10: a step that threw is <c>failed</c>, and the toast has to say so. A failure
+    /// wearing the title of a finished run is the one mistake here that costs something — the
+    /// human reads "Агент выполнил" and stops looking.
+    /// </summary>
+    [Fact]
+    public async Task ToastOfAFailedRunSaysTheAgentCouldNotDoIt()
+    {
+        var world = await RunWithCategoryAsync(
+            "action",
+            new InvalidOperationException("claude: command not found"));
+
+        Assert.Equal(NotificationKind.AgentFailed, world.Notifications.Posted.Single().Kind);
+        Assert.Equal("Агент не справился", world.Notifications.Posted.Single().Title);
+    }
+
     /// <summary>SPEC §10: the one mode of the four with no toast.</summary>
     [Fact]
     public async Task RunOfADigestCategoryRaisesNoToast()
@@ -93,9 +160,15 @@ public sealed class RunToastTests
     /// One personal run carried through both steps of SPEC §10, with the classifier naming the
     /// given category.
     /// </summary>
-    private static async Task<TestWorld> RunWithCategoryAsync(string category)
+    /// <param name="executorFailure">
+    /// What step 2 throws, for the run that has to end <c>failed</c>. Thrown by the executor and
+    /// not by the classifier so that the run reaches its ending the long way, through a category
+    /// that does start one.
+    /// </param>
+    private static async Task<TestWorld> RunWithCategoryAsync(string category, Exception? executorFailure = null)
     {
         var world = new TestWorld();
+        world.Agent.ExecutorFailure = executorFailure;
         var room = world.AddRoom(ChannelId, RoomKind.Channel);
         world.Rooms.Save(room with { Fname = Display });
 

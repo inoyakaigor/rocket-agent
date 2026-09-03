@@ -28,6 +28,9 @@ public static class CachePaths
     /// <inheritdoc cref="IconFile"/>
     public const string IconFileName = "icon.png";
 
+    /// <inheritdoc cref="MascotFile"/>
+    public const string MascotFileName = "mascot.png";
+
     /// <summary><c>&lt;appDataRoot&gt;\Igor Zviagintsev\Rocket Agent</c>.</summary>
     public static string ProductRoot(string appDataRoot) =>
         Path.Combine(appDataRoot, VendorFolder, ProductFolder);
@@ -47,6 +50,14 @@ public static class CachePaths
     /// </summary>
     public static string IconFile(string appDataRoot) =>
         Path.Combine(ProductRoot(appDataRoot), IconFileName);
+
+    /// <summary>
+    /// <c>…\mascot.png</c> — the picture on a toast the agent raised (SPEC §2), beside the
+    /// product icon and out of <c>cache\</c> for the same reason: no server has it, so a cache
+    /// wipe must not be able to take it away for good.
+    /// </summary>
+    public static string MascotFile(string appDataRoot) =>
+        Path.Combine(ProductRoot(appDataRoot), MascotFileName);
 
     /// <summary><c>…\cache\rocket.db</c> — the one file both binaries share (SPEC §1, §2).</summary>
     public static string DatabaseFile(string appDataRoot) =>

@@ -20,6 +20,18 @@ public static class Program
 
         try
         {
+            // SPEC §11.1: install and uninstall are answered before settings.ini is read and
+            // before the database is opened. Neither needs a token or a row, and install is the
+            // command a human runs first — refusing it because the watcher has not been started
+            // yet would be back to front.
+            if (Route(args) == ReaderRoute.Registration)
+            {
+                return Answer(
+                    new McpRegistrationCommand(
+                        McpHosts.For(HostSystem.Current, UserRoot(root)),
+                        Executable()).Run(args));
+            }
+
             // SPEC §1: the watcher owns the schema. A missing file or a version we do not expect
             // is a stop with a readable line, never a database repaired underneath itself.
             using var cache = SqliteCache.OpenForReader(CachePaths.DatabaseFile(root));
@@ -32,19 +44,7 @@ public static class Program
                 return 0;
             }
 
-            var result = await new CliSurface(operations, settings.Watcher).RunAsync(args);
-
-            if (result.Stdout.Length > 0)
-            {
-                Console.Out.WriteLine(result.Stdout);
-            }
-
-            if (result.Stderr.Length > 0)
-            {
-                Console.Error.WriteLine(result.Stderr);
-            }
-
-            return result.ExitCode;
+            return Answer(await new CliSurface(operations, settings.Watcher).RunAsync(args));
         }
         catch (CacheUnavailableException unavailable)
         {
@@ -58,7 +58,59 @@ public static class Program
     /// named after an operation can never be swallowed by the transport.
     /// </summary>
     public static ReaderRoute Route(IReadOnlyList<string> args) =>
-        args.Count > 0 && args[0] == "mcp" ? ReaderRoute.Mcp : ReaderRoute.Cli;
+        args.Count == 0
+            ? ReaderRoute.Cli
+            : args[0] switch
+            {
+                "mcp" => ReaderRoute.Mcp,
+
+                // SPEC §11.1: the two registration verbs are decided here, before either surface
+                // exists, which is what keeps them off the list an agent can call.
+                McpRegistrationCommand.InstallName or McpRegistrationCommand.UninstallName =>
+                    ReaderRoute.Registration,
+
+                _ => ReaderRoute.Cli,
+            };
+
+    /// <summary>
+    /// What a command of SPEC §11 answers with, and the exit code of the process is its exit
+    /// code: a refusal that came back as zero would be a caller carrying on as though it had the
+    /// answer, or a human believing his client now knows about the chat.
+    /// </summary>
+    private static int Answer(CliResult result)
+    {
+        if (result.Stdout.Length > 0)
+        {
+            Console.Out.WriteLine(result.Stdout);
+        }
+
+        if (result.Stderr.Length > 0)
+        {
+            Console.Error.WriteLine(result.Stderr);
+        }
+
+        return result.ExitCode;
+    }
+
+    /// <summary>
+    /// The folder the MCP clients keep their configuration under (SPEC §11.1): <c>%APPDATA%</c>
+    /// on Windows, the home folder on the other two — the same meaning the watcher's autostart
+    /// target gives "the user's own folder", so both self-installs compose from one idea of it.
+    /// </summary>
+    private static string UserRoot(string appDataRoot) =>
+        HostSystem.Current == HostPlatform.Windows
+            ? appDataRoot
+            : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+
+    /// <summary>
+    /// The binary that is running right now. SPEC §11.1 registers this path and never a guessed
+    /// one: a client started against a path that only happens to be right today is a server that
+    /// stops coming up the day the reader is moved.
+    /// </summary>
+    private static string Executable() =>
+        Environment.ProcessPath
+        ?? throw new CacheUnavailableException(
+            "the path of the running reader is not known, so there is nothing to register");
 
     /// <summary>
     /// The one core of SPEC §11, assembled around the shared cache file. The reader holds a

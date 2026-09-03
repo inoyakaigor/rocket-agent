@@ -97,8 +97,10 @@ public sealed class AutostartCommandTests
     }
 
     /// <summary>
-    /// Nor are they commands of the reader: SPEC §1 gives the reader the eight read operations,
-    /// and installing a service is not one of them.
+    /// Nor are they commands of the reader's read surface: SPEC §11 gives it eight read
+    /// operations, and registering a service is not one of them. The reader has an
+    /// <c>install</c> of its own — the MCP registration of §11.1 — and it is kept off that same
+    /// list for the same reason, by a route decided before the surface is built.
     /// </summary>
     [Fact]
     public void NeitherInstallNorUninstallIsAReaderCommand()

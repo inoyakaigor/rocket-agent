@@ -15,6 +15,14 @@ namespace RocketAgent.Reader;
 public static class McpStdioServer
 {
     /// <summary>
+    /// The word that raises this transport. Named here, beside the transport itself, because
+    /// <c>rocket-reader install</c> writes it into somebody else's configuration file as the
+    /// argument the client will start us with (SPEC §11.1) — a registration spelled from a
+    /// second copy of the word would be a server that comes up as a CLI run and answers nothing.
+    /// </summary>
+    public const string Verb = "mcp";
+
+    /// <summary>
     /// What the SDK server announces to the client, built out of <see cref="McpSurface.Tools"/>
     /// and out of nothing else.
     /// </summary>

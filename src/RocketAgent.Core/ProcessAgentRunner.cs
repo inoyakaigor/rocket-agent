@@ -9,10 +9,12 @@ namespace RocketAgent.Core;
 /// The real <see cref="IAgentRunner"/>: the <c>[agent]</c> command of SPEC §3 started as an
 /// external process, the prompt on its stdin and the answer read off its stdout.
 ///
-/// This is the half of SPEC §10 that no test covers, and deliberately so — queueing, statuses
-/// and which step may run at all are decidable without a process, and a test that had to start
-/// <c>claude -p</c> to check them would be checking the machine. What is left here is therefore
-/// kept as thin as it can be: assemble a prompt, run one command, read one answer.
+/// This is the half of SPEC §10 that mostly no test covers, and deliberately so — queueing,
+/// statuses and which step may run at all are decidable without a process, and a test that had
+/// to start <c>claude -p</c> to check them would be checking the machine. What is left here is
+/// therefore kept as thin as it can be: assemble a prompt, run one command, read one answer.
+/// Reading the answer is the one part of it that needs no process, so that part —
+/// <see cref="Verdict"/> — is public and is tested.
 /// </summary>
 public sealed class ProcessAgentRunner : IAgentRunner
 {
@@ -60,29 +62,65 @@ public sealed class ProcessAgentRunner : IAgentRunner
     /// The answer of step 1, whichever of the two reasons for a run produced it. Read in one
     /// place on purpose: what counts as an answer must not depend on why the classifier was
     /// called.
+    ///
+    /// Public because this is the half of SPEC §10 that is decidable without a process: which
+    /// shapes count as an answer, and which are a failed run with which diagnosis, are
+    /// properties of the text alone, and a test can simply hand it the text.
+    /// <see cref="RunAsync"/> is the other half and cannot be tested at all without starting the
+    /// user's own command — so the seam between the two is exactly where the tests stop, and
+    /// this side of it has to be reachable from them.
     /// </summary>
-    private static ClassifierVerdict Verdict(string answer)
+    public static ClassifierVerdict Verdict(string answer)
     {
-        try
-        {
-            using var json = JsonDocument.Parse(answer);
-            var category = ReadString(json.RootElement, "category");
+        using var json = ObjectIn(answer, out var malformed) ?? throw NotJson(answer, malformed);
+        var root = json.RootElement;
 
-            return category is null
-                ? throw new InvalidOperationException(
-                    $"classifier answered without a 'category': {Shorten(answer)}")
-                : new ClassifierVerdict
-                {
-                    Category = category,
-                    Reason = ReadString(json.RootElement, "reason") ?? string.Empty,
-                };
+        if (ReadString(root, "category") is { } category)
+        {
+            return new ClassifierVerdict
+            {
+                Category = category,
+                Reason = ReadString(root, "reason") ?? string.Empty,
+            };
         }
-        catch (JsonException malformed)
+
+        // An answer that names no category may still be carrying one: a command is free to
+        // report its own run around the model's text, and the conventional name for the payload
+        // of such a report is 'result'. The rule is stated over the shape and not over any one
+        // command on purpose — the command comes from the user's settings.ini, and this client
+        // is not supposed to know which vendor he pointed it at, so "no category of its own but
+        // a string payload called 'result'" is what identifies a wrapper here, not the name of
+        // the program that printed it.
+        //
+        // Exactly one level is unwrapped. A rule that recursed would keep digging through
+        // arbitrary nesting after anything that looks like a category, which turns a malformed
+        // answer into a search — and a category found four levels down inside something we do
+        // not understand is a guess, which §10 refuses to make.
+        if (ReadString(root, "result") is not { } payload)
+        {
+            throw NoCategory(answer);
+        }
+
+        // A wrapper that marks its own run as failed has already said why, in that same payload:
+        // a rate limit, a refusal, an upstream error. That text is the whole of what is known
+        // about the failure, and it must travel out as itself — diagnosing it as a missing
+        // 'category' points a reader at the prompt and the category list, which are both fine.
+        if (root.TryGetProperty("is_error", out var failed) && failed.ValueKind == JsonValueKind.True)
         {
             throw new InvalidOperationException(
-                $"classifier did not answer with JSON: {Shorten(answer)}",
-                malformed);
+                $"classifier reported a failed run: {Shorten(payload)}");
         }
+
+        using var inner = ObjectIn(payload, out var innerMalformed)
+            ?? throw NotJson(payload, innerMalformed);
+
+        return ReadString(inner.RootElement, "category") is { } wrapped
+            ? new ClassifierVerdict
+            {
+                Category = wrapped,
+                Reason = ReadString(inner.RootElement, "reason") ?? string.Empty,
+            }
+            : throw NoCategory(payload);
     }
 
     /// <summary>Step 2 of SPEC §10 — whatever the command printed becomes the report.</summary>
@@ -290,6 +328,42 @@ public sealed class ProcessAgentRunner : IAgentRunner
             _log.Write(LogLevel.Debug, $"'{command}' had already exited when the timeout fired");
         }
     }
+
+    /// <summary>
+    /// The single <c>{…}</c> block a piece of text holds, or <see langword="null"/> when it
+    /// holds none that parses. Taken from the first <c>{</c> to the last <c>}</c>, which is what
+    /// steps over a markdown fence and over the words a model writes around its own answer:
+    /// neither a fence nor prose is a second candidate object, so there is nothing to choose
+    /// between and no guessing involved.
+    /// </summary>
+    private static JsonDocument? ObjectIn(string text, out JsonException? malformed)
+    {
+        malformed = null;
+
+        var start = text.IndexOf('{', StringComparison.Ordinal);
+        var end = text.LastIndexOf('}');
+
+        if (start < 0 || end < start)
+        {
+            return null;
+        }
+
+        try
+        {
+            return JsonDocument.Parse(text[start..(end + 1)]);
+        }
+        catch (JsonException failure)
+        {
+            malformed = failure;
+            return null;
+        }
+    }
+
+    private static InvalidOperationException NotJson(string text, Exception? cause) =>
+        new($"classifier did not answer with JSON: {Shorten(text)}", cause);
+
+    private static InvalidOperationException NoCategory(string text) =>
+        new($"classifier answered without a 'category': {Shorten(text)}");
 
     private static string? ReadString(JsonElement element, string name) =>
         element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String

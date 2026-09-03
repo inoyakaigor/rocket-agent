@@ -8,6 +8,7 @@ public static class RocketEndpoints
     public const string Me = "/api/v1/me";
     public const string TeamsList = "/api/v1/teams.list";
     public const string RoomsGet = "/api/v1/rooms.get";
+    public const string SubscriptionsGet = "/api/v1/subscriptions.get";
     public const string SyncMessages = "/api/v1/chat.syncMessages";
     public const string ImHistory = "/api/v1/im.history";
     public const string ChannelsHistory = "/api/v1/channels.history";
@@ -23,6 +24,7 @@ public static class RocketEndpoints
         Me,
         TeamsList,
         RoomsGet,
+        SubscriptionsGet,
         SyncMessages,
         ImHistory,
         ChannelsHistory,

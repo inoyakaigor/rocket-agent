@@ -146,7 +146,13 @@ public sealed class CliSurface
         IReadOnlyDictionary<string, string?> arguments,
         CancellationToken cancellationToken) => command switch
         {
-            "list_rooms" => OutputFormat.Rooms(_operations.ListRooms()),
+            "list_rooms" => OutputFormat.Rooms(
+                _operations.ListRooms(
+                    Optional(arguments, "query"),
+                    Depth(arguments, "depth"),
+                    Attention(arguments, "attention"),
+                    Cap(arguments, "limit")),
+                _settings),
             "get_history" => OutputFormat
                 .Transcript(await HistoryAsync(arguments, cancellationToken), _settings)
                 .Text,
@@ -176,7 +182,7 @@ public sealed class CliSurface
             "list_runs" => OutputFormat.Runs(_operations.ListRuns(
                 Moment(arguments, "since"),
                 Optional(arguments, "category"),
-                Status(arguments, "status"))),
+                Status(arguments, "status")), _settings),
             "get_run" => Reported(_operations.GetRun(Number(arguments, "id"))),
             _ => throw new InvalidOperationException($"command '{command}' is not served by this surface"),
         };
@@ -261,9 +267,9 @@ public sealed class CliSurface
     /// classifier's own words (SPEC §10) — so it cannot go into a cell of the table without
     /// breaking the newlines or cutting the text.
     /// </summary>
-    private static string Reported(AgentRun run)
+    private string Reported(AgentRun run)
     {
-        var table = OutputFormat.Runs([run]);
+        var table = OutputFormat.Runs([run], _settings);
         if (run.Report is not { } report)
         {
             return table;
@@ -316,13 +322,21 @@ public sealed class CliSurface
     private static string? Optional(IReadOnlyDictionary<string, string?> arguments, string name) =>
         arguments.TryGetValue(name, out var value) && !string.IsNullOrWhiteSpace(value) ? value : null;
 
+    /// <summary>
+    /// A required <c>limit</c> (SPEC §11). Below one is a refusal and not an empty answer: an
+    /// agent cannot tell "nothing matched" from "you asked for none", and what it concludes from
+    /// the empty answer is about the workspace rather than about its own argument.
+    /// </summary>
     private static int Count(IReadOnlyDictionary<string, string?> arguments, string name)
     {
         var value = Required(arguments, name);
 
-        return int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var count)
-            ? count
-            : throw new InvalidOperationException($"argument '{name}' is not a number: '{value}'");
+        if (!int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var count))
+        {
+            throw new InvalidOperationException($"argument '{name}' is not a number: '{value}'");
+        }
+
+        return Positive(count, name, value);
     }
 
     private static long Number(IReadOnlyDictionary<string, string?> arguments, string name)
@@ -332,6 +346,68 @@ public sealed class CliSurface
         return long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var number)
             ? number
             : throw new InvalidOperationException($"argument '{name}' is not a number: '{value}'");
+    }
+
+    /// <summary>
+    /// The <c>limit</c> of <c>list_rooms</c> (SPEC §11), which unlike the <c>limit</c> of a read
+    /// is optional: without it the only ceiling is <c>output_max_chars</c>.
+    /// </summary>
+    private static int? Cap(IReadOnlyDictionary<string, string?> arguments, string name)
+    {
+        if (Optional(arguments, name) is not { } value)
+        {
+            return null;
+        }
+
+        if (!int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var count))
+        {
+            throw new InvalidOperationException($"argument '{name}' is not a number: '{value}'");
+        }
+
+        return Positive(count, name, value);
+    }
+
+    /// <summary>
+    /// The one place a ceiling is checked for being a request at all. Zero is the value that
+    /// matters: it comes back as an empty answer with a success code, which reads exactly like
+    /// an answer — the same reason an unparseable filter is a refusal and never a dropped
+    /// filter (SPEC §11).
+    /// </summary>
+    private static int Positive(int count, string name, string value) =>
+        count > 0
+            ? count
+            : throw new InvalidOperationException($"argument '{name}' asks for no rows: '{value}'");
+
+    /// <summary>
+    /// The <c>depth</c> filter of <c>list_rooms</c>, in the spelling <c>set-room</c> writes and
+    /// the table renders — <c>recent</c> and not <c>Recent</c> (SPEC §4), and parsed by the one
+    /// <see cref="RoomDepths"/> both of them go through. A word outside the four is a refusal
+    /// naming it and never a dropped filter: «которые ещё не разобраны» answered with the whole
+    /// workspace looks exactly like an answer (SPEC §11).
+    /// </summary>
+    private static RoomDepth? Depth(IReadOnlyDictionary<string, string?> arguments, string name)
+    {
+        if (Optional(arguments, name) is not { } value)
+        {
+            return null;
+        }
+
+        return RoomDepths.TryParse(value, out var depth)
+            ? depth
+            : throw new InvalidOperationException($"argument '{name}' is not a room depth: '{value}'");
+    }
+
+    /// <summary>The <c>attention</c> filter, by the same rule and in the same spelling (SPEC §4, §11).</summary>
+    private static RoomAttention? Attention(IReadOnlyDictionary<string, string?> arguments, string name)
+    {
+        if (Optional(arguments, name) is not { } value)
+        {
+            return null;
+        }
+
+        return RoomAttentions.TryParse(value, out var attention)
+            ? attention
+            : throw new InvalidOperationException($"argument '{name}' is not a room attention: '{value}'");
     }
 
     private static DateTimeOffset? Moment(IReadOnlyDictionary<string, string?> arguments, string name) =>

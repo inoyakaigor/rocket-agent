@@ -169,7 +169,7 @@ public sealed class RunSurfaceTests
 
         var result = await Cli(world).RunAsync(["list_runs"]);
 
-        Assert.Equal(OutputFormat.Runs(world.Runs.All()), result.Stdout);
+        Assert.Equal(OutputFormat.Runs(world.Runs.All(), world.Settings), result.Stdout);
     }
 
     [Fact]
@@ -188,7 +188,7 @@ public sealed class RunSurfaceTests
         var result = await Cli(world).RunAsync(["list_runs", "--category", "digest"]);
 
         Assert.Equal(
-            OutputFormat.Runs(world.Runs.All().Where(run => run.Category == "digest").ToList()),
+            OutputFormat.Runs(world.Runs.All().Where(run => run.Category == "digest").ToList(), world.Settings),
             result.Stdout);
     }
 

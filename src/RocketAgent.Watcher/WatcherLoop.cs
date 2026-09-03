@@ -23,6 +23,12 @@ public sealed class WatcherLoop
     private readonly ILogSink _log;
 
     /// <summary>
+    /// The toast queue of SPEC §2, shown beside the tick and never inside it: the system tool
+    /// costs about half a second, and the read cadence may not pay for it.
+    /// </summary>
+    private readonly INotifier? _notifier;
+
+    /// <summary>
     /// <paramref name="tick"/> is step 1–7 of SPEC §9, <paramref name="agents"/> is §10.
     /// </summary>
     public WatcherLoop(
@@ -30,8 +36,10 @@ public sealed class WatcherLoop
         IAgentQueue agents,
         IDelay delay,
         WatcherSettings settings,
-        ILogSink log)
+        ILogSink log,
+        INotifier? notifier = null)
     {
+        _notifier = notifier;
         _tick = tick;
         _agents = agents;
         _delay = delay;
@@ -53,6 +61,11 @@ public sealed class WatcherLoop
         // finished. One at a time: two drains at once would put two `claude -p` on the machine
         // for the same queue and classify the same row twice.
         Task? draining = null;
+
+        // SPEC §2: the toasts posted by step 5 of §9 and by the runs of §10, shown beside the
+        // tick and never inside it. A task of its own rather than a step of the drain above,
+        // because a `claude -p` that takes ten minutes must not be what a toast waits for.
+        Task? showing = null;
 
         // SPEC §2: the first tick happens at start and not after the first pause. The watcher
         // comes up at logon, and a minute of silence there is a minute of the day missed.
@@ -82,6 +95,13 @@ public sealed class WatcherLoop
                 draining = DrainAsync(cancellationToken);
             }
 
+            // SPEC §2: one drain at a time here too — two would put two `notify-send` on the
+            // screen for the same queue and show the same toast twice.
+            if (showing is null || showing.IsCompleted)
+            {
+                showing = ShowAsync(cancellationToken);
+            }
+
             try
             {
                 await _delay.DelayAsync(pause, cancellationToken);
@@ -99,6 +119,41 @@ public sealed class WatcherLoop
         if (draining is not null)
         {
             await draining;
+        }
+
+        if (showing is not null)
+        {
+            await showing;
+        }
+    }
+
+    /// <summary>
+    /// The toast queue of SPEC §2, drained beside the loop exactly as the agent queue is. Never
+    /// throws for the same reason: it is started without being awaited, and the queue itself
+    /// already turns a missing notification tool into a log line rather than a stop.
+    ///
+    /// A watcher assembled without a notifier shows nothing and says nothing here — the
+    /// composition root always hands one over, and the parameter is optional only so the tests
+    /// of the other rules of this loop do not have to.
+    /// </summary>
+    private async Task ShowAsync(CancellationToken cancellationToken)
+    {
+        if (_notifier is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await _notifier.DrainAsync(cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            // Shutting the watcher down while a toast is on screen is the ordinary way out.
+        }
+        catch (Exception failure)
+        {
+            _log.Write(LogLevel.Error, $"toast queue failed and was skipped: {failure.Message}");
         }
     }
 

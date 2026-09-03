@@ -115,37 +115,23 @@ public sealed class SqliteRoomStore : IRoomStore
     private static DateTimeOffset? Time(SqliteDataReader reader, int index) =>
         reader.IsDBNull(index) ? null : RocketTime.ParseIso(reader.GetString(index));
 
-    private static string DepthToText(RoomDepth depth) => depth switch
-    {
-        RoomDepth.Unset => "unset",
-        RoomDepth.None => "none",
-        RoomDepth.Recent => "recent",
-        RoomDepth.Full => "full",
-        _ => throw new ArgumentOutOfRangeException(nameof(depth), depth, "unknown depth"),
-    };
+    /// <summary>
+    /// The column spelling of SPEC §4, and the one <see cref="RoomDepths"/> the CLI filters and
+    /// <c>set-room</c> go through — a second map here would let a fifth value be accepted on one
+    /// side and rejected on the other. A row holding a word outside the four is a refusal: the
+    /// loop reading the column back could not make sense of it.
+    /// </summary>
+    private static string DepthToText(RoomDepth depth) => RoomDepths.ToRaw(depth);
 
-    private static RoomDepth DepthFromText(string text) => text switch
-    {
-        "unset" => RoomDepth.Unset,
-        "none" => RoomDepth.None,
-        "recent" => RoomDepth.Recent,
-        "full" => RoomDepth.Full,
-        _ => throw new InvalidOperationException($"unknown depth '{text}' in rooms"),
-    };
+    private static RoomDepth DepthFromText(string text) =>
+        RoomDepths.TryParse(text, out var depth)
+            ? depth
+            : throw new InvalidOperationException($"unknown depth '{text}' in rooms");
 
-    private static string AttentionToText(RoomAttention attention) => attention switch
-    {
-        RoomAttention.Ignore => "ignore",
-        RoomAttention.Mentions => "mentions",
-        RoomAttention.Digest => "digest",
-        _ => throw new ArgumentOutOfRangeException(nameof(attention), attention, "unknown attention"),
-    };
+    private static string AttentionToText(RoomAttention attention) => RoomAttentions.ToRaw(attention);
 
-    private static RoomAttention AttentionFromText(string text) => text switch
-    {
-        "ignore" => RoomAttention.Ignore,
-        "mentions" => RoomAttention.Mentions,
-        "digest" => RoomAttention.Digest,
-        _ => throw new InvalidOperationException($"unknown attention '{text}' in rooms"),
-    };
+    private static RoomAttention AttentionFromText(string text) =>
+        RoomAttentions.TryParse(text, out var attention)
+            ? attention
+            : throw new InvalidOperationException($"unknown attention '{text}' in rooms");
 }

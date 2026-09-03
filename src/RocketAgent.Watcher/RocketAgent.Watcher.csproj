@@ -1,7 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <!--
+      SPEC §2: the Windows toast is shown by the native API, and the package that wraps it is
+      only offered on a Windows TFM. Everything else in this binary is the same code on all
+      three systems, so the second framework exists for exactly one file — WindowsToastDisplay.
+    -->
+    <TargetFrameworks>net10.0;net10.0-windows10.0.19041.0</TargetFrameworks>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <OutputType>Exe</OutputType>
@@ -12,6 +17,20 @@
 
   <ItemGroup>
     <ProjectReference Include="..\RocketAgent.Core\RocketAgent.Core.csproj" />
+  </ItemGroup>
+
+  <!--
+    SPEC §2: the only package of the whole solution that is not the database driver, taken only
+    on the Windows framework. On the other two the toast is an external command and nothing here
+    is needed.
+  -->
+  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0-windows10.0.19041.0'">
+    <PackageReference Include="CommunityToolkit.WinUI.Notifications" Version="7.1.2" />
+
+    <!-- The toolkit drags System.Drawing.Common 4.7.0, which carries a critical advisory
+         (GHSA-rxg9-xrhp-64gj). Pinned to a patched version rather than silenced with
+         NoWarn: a suppressed advisory is a vulnerability nobody will see again. -->
+    <PackageReference Include="System.Drawing.Common" Version="10.0.11" />
   </ItemGroup>
 
 </Project>

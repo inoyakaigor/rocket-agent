@@ -78,7 +78,7 @@ public sealed class SetRoomCommand
                     // SPEC §4: four values and no fifth. A value outside them is refused rather
                     // than written — the loop reading the column back could not make sense of
                     // it, and would fail somewhere far away from the line that caused it.
-                    if (!TryDepth(value, out var parsedDepth))
+                    if (!RoomDepths.TryParse(value, out var parsedDepth))
                     {
                         return Refusal(
                             $"unknown depth '{value}' — one of unset, none, recent, full (SPEC §4)");
@@ -88,7 +88,7 @@ public sealed class SetRoomCommand
                     break;
 
                 case AttentionFlag:
-                    if (!TryAttention(value, out var parsedAttention))
+                    if (!RoomAttentions.TryParse(value, out var parsedAttention))
                     {
                         return Refusal(
                             $"unknown attention '{value}' — one of ignore, mentions, digest (SPEC §4)");
@@ -145,7 +145,8 @@ public sealed class SetRoomCommand
 
         _rooms.Save(after);
 
-        var line = $"{Name} {after.Id} depth={Raw(after.Depth)} attention={Raw(after.Attention)}";
+        var line = $"{Name} {after.Id} depth={RoomDepths.ToRaw(after.Depth)} "
+            + $"attention={RoomAttentions.ToRaw(after.Attention)}";
         _log.Write(LogLevel.Info, line);
 
         return new WatcherCliResult { ExitCode = 0, Stdout = line };
@@ -172,64 +173,6 @@ public sealed class SetRoomCommand
         RoomDepth.Recent => 1,
         RoomDepth.Full => 2,
         _ => throw new ArgumentOutOfRangeException(nameof(depth), depth, "unknown depth"),
-    };
-
-    private static bool TryDepth(string value, out RoomDepth depth)
-    {
-        switch (value)
-        {
-            case "unset":
-                depth = RoomDepth.Unset;
-                return true;
-            case "none":
-                depth = RoomDepth.None;
-                return true;
-            case "recent":
-                depth = RoomDepth.Recent;
-                return true;
-            case "full":
-                depth = RoomDepth.Full;
-                return true;
-            default:
-                depth = default;
-                return false;
-        }
-    }
-
-    private static bool TryAttention(string value, out RoomAttention attention)
-    {
-        switch (value)
-        {
-            case "ignore":
-                attention = RoomAttention.Ignore;
-                return true;
-            case "mentions":
-                attention = RoomAttention.Mentions;
-                return true;
-            case "digest":
-                attention = RoomAttention.Digest;
-                return true;
-            default:
-                attention = default;
-                return false;
-        }
-    }
-
-    private static string Raw(RoomDepth depth) => depth switch
-    {
-        RoomDepth.Unset => "unset",
-        RoomDepth.None => "none",
-        RoomDepth.Recent => "recent",
-        RoomDepth.Full => "full",
-        _ => throw new ArgumentOutOfRangeException(nameof(depth), depth, "unknown depth"),
-    };
-
-    private static string Raw(RoomAttention attention) => attention switch
-    {
-        RoomAttention.Ignore => "ignore",
-        RoomAttention.Mentions => "mentions",
-        RoomAttention.Digest => "digest",
-        _ => throw new ArgumentOutOfRangeException(nameof(attention), attention, "unknown attention"),
     };
 
     /// <summary>A refusal: non-zero code and the reason on stderr (SPEC §11).</summary>

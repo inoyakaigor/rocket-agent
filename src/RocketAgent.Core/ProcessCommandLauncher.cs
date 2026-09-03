@@ -1,0 +1,58 @@
+using System.Diagnostics;
+using System.Globalization;
+
+namespace RocketAgent.Core;
+
+/// <summary>
+/// The real <see cref="ICommandLauncher"/> — <see cref="Process"/> and nothing else. Kept as
+/// thin as it can be for the same reason <see cref="ProcessAgentRunner"/> is: this is the half
+/// no test covers, so there must be as little of it as possible.
+/// </summary>
+public sealed class ProcessCommandLauncher : ICommandLauncher
+{
+    private readonly ILogSink _log;
+
+    public ProcessCommandLauncher(ILogSink log) => _log = log;
+
+    /// <summary>
+    /// Runs the command to completion and hands back its exit code. The arguments are passed as
+    /// a list and never as one line, so no quoting rule has to be invented here (SPEC §2).
+    ///
+    /// A tool that is not installed at all makes <see cref="Process.Start(ProcessStartInfo)"/>
+    /// throw, and the exception is left to travel: SPEC §2 answers it with a log line one level
+    /// up, in the queue, and swallowing it here would hide the same case from the autostart
+    /// managers, which do have to notice it.
+    /// </summary>
+    public async Task<int> RunAsync(ExternalCommand command, CancellationToken cancellationToken = default)
+    {
+        var start = new ProcessStartInfo(command.FileName)
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+        };
+
+        foreach (var argument in command.Arguments)
+        {
+            start.ArgumentList.Add(argument);
+        }
+
+        using var process = Process.Start(start)
+            ?? throw new InvalidOperationException($"'{command.FileName}' could not be started");
+
+        // Both pipes are drained before waiting: a command that fills one of them while nobody
+        // reads it blocks on the write and never reaches its own exit.
+        var output = process.StandardOutput.ReadToEndAsync(cancellationToken);
+        var errors = process.StandardError.ReadToEndAsync(cancellationToken);
+
+        await Task.WhenAll(output, errors);
+        await process.WaitForExitAsync(cancellationToken);
+
+        _log.Write(
+            LogLevel.Debug,
+            $"'{command.FileName}' exited with {process.ExitCode.ToString(CultureInfo.InvariantCulture)}"
+                + (errors.Result.Length > 0 ? $": {errors.Result.Trim()}" : string.Empty));
+
+        return process.ExitCode;
+    }
+}

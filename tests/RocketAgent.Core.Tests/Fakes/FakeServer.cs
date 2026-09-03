@@ -9,6 +9,12 @@ internal sealed class FakeServer
     public string RoomsGet { get; set; } = ServerJson.RoomsGet();
 
     /// <summary>
+    /// Body for <c>subscriptions.get</c>. No subscriptions by default, so a room keeps whatever
+    /// name <c>rooms.get</c> gave it until a test says otherwise (SPEC §4).
+    /// </summary>
+    public string Subscriptions { get; set; } = ServerJson.Subscriptions();
+
+    /// <summary>
     /// Body for <c>teams.list</c>. No teams by default, so a team mention counts for nothing
     /// until a test says otherwise. Settable rather than fixed: being added to a team and being
     /// removed from one both have to show up between two hourly reads (SPEC §9).
@@ -65,6 +71,11 @@ internal sealed class FakeServer
         if (request.Path == RocketEndpoints.TeamsList)
         {
             return TeamsList;
+        }
+
+        if (request.Path == RocketEndpoints.SubscriptionsGet)
+        {
+            return Subscriptions;
         }
 
         if (request.Path == RocketEndpoints.GetMessage)

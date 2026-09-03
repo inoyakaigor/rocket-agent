@@ -56,6 +56,7 @@ internal sealed class TestWorld
     private Backfiller? _backfill;
     private WatcherTick? _watcher;
     private RoomReader? _reader;
+    private RoomNames? _names;
     private ReadOperations? _operations;
     private FailurePolicy? _failures;
     private MyTeams? _teams;
@@ -129,7 +130,14 @@ internal sealed class TestWorld
     /// the same <see cref="AgentPipeline"/> the agent tests drive directly.
     /// </summary>
     public WatcherTick Watcher =>
-        _watcher ??= new WatcherTick(Server, Rooms, Tail, Backfill, Failures, Clock, Settings, Log, Agents);
+        _watcher ??= new WatcherTick(
+            Server, Rooms, Tail, Backfill, Failures, Clock, Settings, Log, Names, Agents, Notifications);
+
+    /// <summary>
+    /// SPEC §4, §5: the names of every room. Cached like the services above — the subscription
+    /// watermark lives in the instance, so a test about the second tick has to hold the same one.
+    /// </summary>
+    public RoomNames Names => _names ??= new RoomNames(Server, Rooms);
 
     public RoomReader Reader =>
         _reader ??= new RoomReader(Rooms, Messages, Tail, Clock, Settings);
@@ -170,7 +178,14 @@ internal sealed class TestWorld
     /// store.
     /// </summary>
     public AgentPipeline Agents =>
-        _agents ??= new AgentPipeline(Runs, Rooms, Messages, Agent, Clock, AgentSettings, Log, Settings);
+        _agents ??= new AgentPipeline(
+            Runs, Rooms, Messages, Agent, Clock, AgentSettings, Log, Settings, Notifications);
+
+    /// <summary>
+    /// The toasts of SPEC §2, §9 and §10 — posted here instead of shown. Nothing in the suite
+    /// reaches a screen or a system tool.
+    /// </summary>
+    public RecordingNotifier Notifications { get; } = new();
 
     /// <summary>Puts a room straight into the store, bypassing <c>rooms.get</c>.</summary>
     public Room AddRoom(

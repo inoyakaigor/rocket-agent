@@ -74,6 +74,21 @@ public sealed class WatcherLoopTests
     }
 
     /// <summary>
+    /// SPEC §2: the toast is sent outside the read tick, so somebody beside the loop has to show
+    /// what the tick posted. If the host never asks, the queue fills up and no toast is ever
+    /// shown — the same failure as a queue of runs nobody carries out.
+    /// </summary>
+    [Fact]
+    public async Task LoopShowsThePostedToastsBesideTheTick()
+    {
+        var world = new LoopWorld();
+
+        await world.RunAsync();
+
+        Assert.NotEqual(0, world.Notifications.Drains);
+    }
+
+    /// <summary>
     /// The rule the whole split exists for (SPEC §9): a run that does not come back must not
     /// push out the next read. The gate here is released by the second pass itself, so the only
     /// way to reach it is a loop that ticks while the agent is still working — an awaited drain
@@ -178,13 +193,16 @@ public sealed class WatcherLoopTests
 
         public CollectingLog Log { get; } = new();
 
+        /// <summary>The toast queue of SPEC §2, drained beside the tick like the agent queue.</summary>
+        public RecordingNotifier Notifications { get; } = new();
+
         public async Task RunAsync()
         {
             using var watchdog = new CancellationTokenSource(Watchdog);
             using var either = CancellationTokenSource.CreateLinkedTokenSource(
                 _stop.Token, watchdog.Token);
 
-            var loop = new WatcherLoop(Tick, Agents, Delay, _settings, Log);
+            var loop = new WatcherLoop(Tick, Agents, Delay, _settings, Log, Notifications);
 
             try
             {

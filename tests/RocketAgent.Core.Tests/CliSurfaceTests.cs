@@ -133,7 +133,7 @@ public sealed class CliSurfaceTests
 
         var result = await Cli(world).RunAsync(["list_rooms"]);
 
-        Assert.Equal(OutputFormat.Rooms(world.Operations.ListRooms()), result.Stdout.TrimEnd('\n', '\r'));
+        Assert.Equal(OutputFormat.Rooms(world.Operations.ListRooms(), world.Settings), result.Stdout.TrimEnd('\n', '\r'));
     }
 
     /// <summary>

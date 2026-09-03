@@ -21,6 +21,12 @@ public sealed class AgentPipeline : IAgentQueue
     private readonly ILogSink _log;
     private readonly WatcherSettings _watcher;
 
+    /// <summary>
+    /// The toast of SPEC §10 — every finished run raises one except a <c>digest</c>. Optional
+    /// here and required at the composition root, exactly as in <see cref="WatcherTick"/>.
+    /// </summary>
+    private readonly INotifier? _notifier;
+
     public AgentPipeline(
         IRunStore runs,
         IRoomStore rooms,
@@ -47,8 +53,10 @@ public sealed class AgentPipeline : IAgentQueue
         IClock clock,
         AgentSettings settings,
         ILogSink log,
-        WatcherSettings watcher)
+        WatcherSettings watcher,
+        INotifier? notifier = null)
     {
+        _notifier = notifier;
         _runs = runs;
         _rooms = rooms;
         _messages = messages;
@@ -157,7 +165,8 @@ public sealed class AgentPipeline : IAgentQueue
         }
         catch (Exception failure) when (!cancellationToken.IsCancellationRequested)
         {
-            return Failed(run, "classifier", failure);
+            // SPEC §10: «Ошибка любого шага — status='failed', текст ошибки в report, тост.»
+            return Announce(room, Failed(run, "classifier", failure));
         }
 
         // SPEC §10: a name outside settings.ini and the word `unclassified` are one case —
@@ -179,10 +188,12 @@ public sealed class AgentPipeline : IAgentQueue
 
             // SPEC §4: mode stays NULL. Filling it with anything, notify included, would claim a
             // decision that was never made.
-            return Finish(
-                run with { Category = AgentCategory.Unclassified, Mode = null },
-                RunStatus.WaitingUser,
-                verdict.Reason);
+            return Announce(
+                room,
+                Finish(
+                    run with { Category = AgentCategory.Unclassified, Mode = null },
+                    RunStatus.WaitingUser,
+                    verdict.Reason));
         }
 
         run = run with { Category = category.Name, Mode = CategoryModes.ToRaw(category.Mode) };
@@ -193,7 +204,7 @@ public sealed class AgentPipeline : IAgentQueue
             // because nothing was started. The classifier's own explanation is what goes into the
             // report — SPEC §11 makes list_runs(category='digest') the digest itself, so an empty
             // report here would be an empty digest.
-            return Finish(run, RunStatus.Done, verdict.Reason);
+            return Announce(room, Finish(run, RunStatus.Done, verdict.Reason));
         }
 
         string report;
@@ -210,15 +221,42 @@ public sealed class AgentPipeline : IAgentQueue
         }
         catch (Exception failure) when (!cancellationToken.IsCancellationRequested)
         {
-            return Failed(run, "executor", failure);
+            return Announce(room, Failed(run, "executor", failure));
         }
 
         // SPEC §10: `execute` finishes the job and ends done; `ask` gathered context and said
         // what is wanted from the human, so it ends waiting for him.
-        return Finish(
-            run,
-            category.Mode == CategoryMode.Execute ? RunStatus.Done : RunStatus.WaitingUser,
-            report);
+        return Announce(
+            room,
+            Finish(
+                run,
+                category.Mode == CategoryMode.Execute ? RunStatus.Done : RunStatus.WaitingUser,
+                report));
+    }
+
+    /// <summary>
+    /// The toast of SPEC §10 on a finished personal run. Every mode of the table raises one
+    /// except <c>digest</c>, and so does a failure of either step and an unrecognised category —
+    /// both end waiting for a human, and a run waiting for a human that never told him is a run
+    /// that waits forever.
+    ///
+    /// A <c>digest</c> category is the one line the table leaves out: a summary is read when the
+    /// human comes for it, through <c>list_runs(category='digest')</c> (SPEC §11), and a toast
+    /// apiece would put back the noise the second axis of SPEC §4 exists to keep out. The
+    /// summary run of <see cref="DigestAsync"/> raises none at all, whatever category comes
+    /// back, for the same reason.
+    /// </summary>
+    private AgentRun Announce(Room room, AgentRun finished)
+    {
+        if (_notifier is not null
+            && !string.Equals(finished.Mode, CategoryModes.ToRaw(CategoryMode.Digest), StringComparison.Ordinal))
+        {
+            // SPEC §2: posted and not shown — the system tool is reached by the host beside the
+            // loop, so a slow toast cannot hold up the run behind this one.
+            _notifier.Post(Notification.About(room, finished.Report));
+        }
+
+        return finished;
     }
 
     /// <summary>

@@ -35,8 +35,19 @@ public sealed class McpSurface
         {
             Name = "list_rooms",
             Description = "Список комнат кэша: name, kind, depth, attention, границы покрытия "
-                + "и число сообщений в кэше. Навигация и разбор — читать сообщения для этого не нужно.",
-            Arguments = [],
+                + "и число сообщений в кэше. Навигация и разбор — читать сообщения для этого не нужно. "
+                + "Фильтры комбинируются по «и»; без них отдаётся весь список.",
+            Arguments =
+            [
+                // SPEC §11: all four are optional and narrow together. A required one would take
+                // away the bare "покажи комнаты" call the triage skill and the human both make;
+                // an undeclared one would leave the agent pulling all 195 rooms and reading the
+                // truncation summary back as the answer.
+                Argument("query", "Подстрока по name и fname; регистр не важен.", required: false),
+                Argument("depth", "unset | none | recent | full — в написании схемы.", required: false),
+                Argument("attention", "ignore | mentions | digest — в написании схемы.", required: false),
+                Argument("limit", "Сколько строк максимум. Без него — только output_max_chars.", required: false),
+            ],
         },
         new McpToolDescriptor
         {
@@ -146,7 +157,11 @@ public sealed class McpSurface
         {
             return tool switch
             {
-                "list_rooms" => Rooms(_operations.ListRooms()),
+                "list_rooms" => Rooms(_operations.ListRooms(
+                    Optional(arguments, "query"),
+                    Depth(arguments, "depth"),
+                    Attention(arguments, "attention"),
+                    Cap(arguments, "limit"))),
                 "get_history" => Transcript(await HistoryAsync(arguments, cancellationToken)),
                 "get_thread" => Transcript(
                     await _operations.GetThreadAsync(Required(arguments, "tmid"), cancellationToken)),
@@ -337,13 +352,21 @@ public sealed class McpSurface
     private static string? Optional(IReadOnlyDictionary<string, string?> arguments, string name) =>
         arguments.TryGetValue(name, out var value) && !string.IsNullOrWhiteSpace(value) ? value : null;
 
+    /// <summary>
+    /// A required <c>limit</c> (SPEC §11). Below one is a refusal and not an empty answer: an
+    /// agent cannot tell "nothing matched" from "you asked for none", and what it concludes from
+    /// the empty answer is about the workspace rather than about its own argument.
+    /// </summary>
     private static int Count(IReadOnlyDictionary<string, string?> arguments, string name)
     {
         var value = Required(arguments, name);
 
-        return int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var count)
-            ? count
-            : throw new InvalidOperationException($"argument '{name}' is not a number: '{value}'");
+        if (!int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var count))
+        {
+            throw new InvalidOperationException($"argument '{name}' is not a number: '{value}'");
+        }
+
+        return Positive(count, name, value);
     }
 
     private static long Number(IReadOnlyDictionary<string, string?> arguments, string name)
@@ -353,6 +376,68 @@ public sealed class McpSurface
         return long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var number)
             ? number
             : throw new InvalidOperationException($"argument '{name}' is not a number: '{value}'");
+    }
+
+    /// <summary>
+    /// The <c>limit</c> of <c>list_rooms</c> (SPEC §11), which unlike the <c>limit</c> of a read
+    /// is optional: without it the only ceiling is <c>output_max_chars</c>.
+    /// </summary>
+    private static int? Cap(IReadOnlyDictionary<string, string?> arguments, string name)
+    {
+        if (Optional(arguments, name) is not { } value)
+        {
+            return null;
+        }
+
+        if (!int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var count))
+        {
+            throw new InvalidOperationException($"argument '{name}' is not a number: '{value}'");
+        }
+
+        return Positive(count, name, value);
+    }
+
+    /// <summary>
+    /// The one place a ceiling is checked for being a request at all. Zero is the value that
+    /// matters: it comes back as an empty answer with a success code, which reads exactly like
+    /// an answer — the same reason an unparseable filter is a refusal and never a dropped
+    /// filter (SPEC §11).
+    /// </summary>
+    private static int Positive(int count, string name, string value) =>
+        count > 0
+            ? count
+            : throw new InvalidOperationException($"argument '{name}' asks for no rows: '{value}'");
+
+    /// <summary>
+    /// The <c>depth</c> filter of <c>list_rooms</c>, in the spelling the schema stores and the
+    /// table renders — <c>recent</c> and not <c>Recent</c> (SPEC §4), so the value an agent reads
+    /// out of one answer is the value it can filter the next one by. A word outside the four is
+    /// a refusal and never a dropped filter: the whole list would come back as "these are the
+    /// rooms that matched" (SPEC §11).
+    /// </summary>
+    private static RoomDepth? Depth(IReadOnlyDictionary<string, string?> arguments, string name)
+    {
+        if (Optional(arguments, name) is not { } value)
+        {
+            return null;
+        }
+
+        return RoomDepths.TryParse(value, out var depth)
+            ? depth
+            : throw new InvalidOperationException($"argument '{name}' is not a room depth: '{value}'");
+    }
+
+    /// <summary>The <c>attention</c> filter, by the same rule and in the same spelling (SPEC §4, §11).</summary>
+    private static RoomAttention? Attention(IReadOnlyDictionary<string, string?> arguments, string name)
+    {
+        if (Optional(arguments, name) is not { } value)
+        {
+            return null;
+        }
+
+        return RoomAttentions.TryParse(value, out var attention)
+            ? attention
+            : throw new InvalidOperationException($"argument '{name}' is not a room attention: '{value}'");
     }
 
     private static DateTimeOffset? Moment(IReadOnlyDictionary<string, string?> arguments, string name) =>

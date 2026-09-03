@@ -114,21 +114,48 @@ public sealed class ReadOperations
         .EnsureLocalAsync(fileId, cancellationToken);
 
     /// <summary>
-    /// <c>list_rooms</c> — navigation and triage (SPEC §11): the display name, kind, depth,
-    /// attention, the bounds of guaranteed coverage and the number of messages <b>in cache</b>,
-    /// one line per room. It reads no messages and asks the server for nothing: triage runs
-    /// before the download, and a read here would pull in the history of exactly the rooms the
-    /// user has not decided to read yet.
+    /// <c>list_rooms(query?, depth?, attention?, limit?)</c> — navigation and triage (SPEC §11):
+    /// the display name, kind, depth, attention, the bounds of guaranteed coverage and the
+    /// number of messages <b>in cache</b>, one line per room. It reads no messages and asks the
+    /// server for nothing: triage runs before the download, and a read here would pull in the
+    /// history of exactly the rooms the user has not decided to read yet.
+    ///
+    /// Every filter is optional and they narrow together, so a bare call answers as it did
+    /// before they existed. Narrowing here rather than at the ceiling is the point: measured,
+    /// 195 rooms render into some 40000 characters against an <c>output_max_chars</c> of 20000,
+    /// and none of the three real questions — which room a person wrote in, which rooms are
+    /// still <c>unset</c>, which rooms have anything in them — wants the whole list.
     /// </summary>
-    public IReadOnlyList<RoomListEntry> ListRooms() =>
-        _rooms.All()
+    public IReadOnlyList<RoomListEntry> ListRooms(
+        string? query = null,
+        RoomDepth? depth = null,
+        RoomAttention? attention = null,
+        int? limit = null)
+    {
+        // Folded once and not once per room: the fold is the same for all of them, and the
+        // rooms table is walked whole.
+        var wanted = query is null ? null : CacheFunctions.Fold(query);
+
+        return _rooms.All()
+
+            // The filters run over the rooms table alone, before the projection below: every
+            // entry costs a MAX(ts) and a COUNT per room, and paying that for rooms the caller
+            // ruled out would make the narrowing cost more than the full list did.
+            .Where(room => wanted is null || Matches(room, wanted))
+            .Where(room => depth is null || room.Depth == depth)
+            .Where(room => attention is null || room.Attention == attention)
+
+            // Last of the four, so limit caps what the others left and not what the cache holds.
+            .Take(limit ?? int.MaxValue)
             .Select(room => new RoomListEntry
             {
                 RoomId = room.Id,
 
-                // SPEC §4, §12.18: the display name is the one the human triages by; the slug
-                // stands in only for a room the server gave no fname for.
-                Name = room.Fname ?? room.Name ?? room.Id,
+                // SPEC §4, §12.18: both names, because triage reads one and an agent looking
+                // for a person matches the other. Either may be missing, and the id stands in
+                // only when it is.
+                Name = room.Name ?? room.Id,
+                Fname = room.Fname ?? room.Name ?? room.Id,
                 Kind = room.Kind,
                 Depth = room.Depth,
                 Attention = room.Attention,
@@ -142,6 +169,24 @@ public sealed class ReadOperations
                 CachedMessages = _messages.CountForRoom(room.Id),
             })
             .ToList();
+    }
+
+    /// <summary>
+    /// The <c>query</c> of SPEC §11 — a substring of either name, already folded. Both names,
+    /// because they diverge on rename and on discussions (SPEC §4) and the caller has whichever
+    /// one it read: a slug out of a link, a display name off a message signature.
+    ///
+    /// Folded by <see cref="CacheFunctions.Fold"/>, the very function <c>search_messages</c>
+    /// uses, and in memory rather than in SQL — SQLite's own <c>lower()</c> is ASCII-only, and
+    /// this workspace names its rooms in Russian, so a fold left to the database would match
+    /// nothing a human typed. The rooms table is some 200 rows, so there is no index to lose.
+    /// </summary>
+    private static bool Matches(Room room, string folded) =>
+        Holds(room.Name, folded) || Holds(room.Fname, folded);
+
+    private static bool Holds(string? name, string folded) =>
+        CacheFunctions.Fold(name) is { } value
+        && value.Contains(folded, StringComparison.Ordinal);
 
     /// <summary>
     /// <c>get_history(room, limit)</c> — the tail of a room (SPEC §6, §11). Answers from cache

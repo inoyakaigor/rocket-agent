@@ -13,11 +13,25 @@ public sealed class WatcherTick : IWatcherTick
     private readonly ILogSink _log;
 
     /// <summary>
+    /// SPEC §4, §5: the two names of a room. Refreshed once at the head of the tick, so a
+    /// room that appears in this very answer is written with its name and not with its id.
+    /// </summary>
+    private readonly RoomNames _names;
+
+    /// <summary>
     /// Step 7 of SPEC §9. Required and not optional: SPEC §10 makes the <c>[agent]</c> section
     /// mandatory, so a watcher assembled without a pipeline is a watcher that quietly does half
     /// its job — the tail would keep filling the cache and nothing would ever be classified.
     /// </summary>
     private readonly AgentPipeline _agents;
+
+    /// <summary>
+    /// Step 5 of SPEC §9 — the toast on a new message that concerns the user, raised without
+    /// waiting for the agent. Optional at this assembly point and never optional at the
+    /// composition root: a tick put together without a notifier simply posts nothing, which is a
+    /// watcher doing half of step 5 in silence.
+    /// </summary>
+    private readonly INotifier? _notifier;
 
     /// <summary>
     /// Rooms that arrived in <c>remove[]</c> and have not shown up again since. SPEC §4 allows
@@ -38,8 +52,12 @@ public sealed class WatcherTick : IWatcherTick
         IClock clock,
         WatcherSettings settings,
         ILogSink log,
-        AgentPipeline agents)
+        RoomNames names,
+        AgentPipeline agents,
+        INotifier? notifier = null)
     {
+        _names = names;
+        _notifier = notifier;
         _server = server;
         _rooms = rooms;
         _tail = tail;
@@ -68,6 +86,12 @@ public sealed class WatcherTick : IWatcherTick
         // lm ignores thread replies and edits. On the first run there are no rooms, so
         // updatedSince is not sent at all and rooms.get fills the table (SPEC §9).
         var updatedSince = _rooms.All().Max(r => r.ServerUpdatedAt);
+
+        // SPEC §5: before the rooms, because every room below is written with the names this
+        // brings back. Its own watermark, so the answer is a delta and not all 195 subscriptions
+        // once a minute.
+        await _names.RefreshAsync(cancellationToken);
+
         var rooms = await _server.GetRoomsAsync(updatedSince, cancellationToken);
 
         // SPEC §4: remove[] is read before update[], so a room that left and came back inside one
@@ -99,6 +123,11 @@ public sealed class WatcherTick : IWatcherTick
                 // SPEC §5: only consecutive refusals count, so an answer ends the room's run.
                 _failures.RoomSucceeded(room.Id);
 
+                // SPEC §9, step 5: the toast goes up before step 7 and without waiting for
+                // the agent — the human is told at once and the classifier takes as long as it
+                // takes.
+                Announce(room, arrived);
+
                 // SPEC §9, step 7: only the tail's new messages, and of those only the personal
                 // ones — Enqueue drops the rest. History raised by the backwards walk queues
                 // nothing, which is why this stands here and not inside the writers.
@@ -116,6 +145,30 @@ public sealed class WatcherTick : IWatcherTick
         // SPEC §6, §9: backfill_pages pages per tick for all rooms at once, and the tail above
         // does not spend that budget — it reacts to real activity instead of digging history.
         await _backfill.RunTickAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Step 5 of SPEC §9: one toast per new message that concerns the user personally, raised
+    /// straight from the tail and never from the backwards walk — history that was dug up
+    /// raises nothing, it only lands in the cache with the right mark (SPEC §9).
+    ///
+    /// <see cref="MentionsMeState.Everyone"/> raises none: <c>@all</c> is answered by the room's
+    /// summary (SPEC §10), and a toast per announcement per channel is exactly the noise the
+    /// three states exist to keep out.
+    /// </summary>
+    private void Announce(Room room, IReadOnlyList<CachedMessage> arrived)
+    {
+        if (_notifier is null)
+        {
+            return;
+        }
+
+        foreach (var message in arrived.Where(m => m.MentionsMe == MentionsMeState.Personal))
+        {
+            // SPEC §2: posting costs nothing and starts nothing — the system tool is reached by
+            // the host beside the loop, so a slow toast cannot push the next rooms.get out.
+            _notifier.Post(Notification.About(room, message.Text));
+        }
     }
 
     /// <summary>
@@ -139,8 +192,13 @@ public sealed class WatcherTick : IWatcherTick
     /// Brings the <c>rooms</c> row in line with what <c>rooms.get</c> just said. Returns
     /// <c>null</c> for a room the client cannot handle at all.
     /// </summary>
-    private Room? Accept(RoomInfo info)
+    private Room? Accept(RoomInfo raw)
     {
+        // SPEC §4: rooms.get gives a direct message neither name nor fname, so the pair is taken
+        // from the subscription before anything is stored — a room written under its id once
+        // would stay under its id until it happened to change again.
+        var info = _names.Named(raw);
+
         // SPEC §4: accessible goes back to one only for a room that first disappeared from
         // rooms.get and then showed up again. Plain presence does not restore it — the rare loss
         // of access keeps membership and only takes the read right away, so such a room goes on

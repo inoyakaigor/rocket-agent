@@ -5,9 +5,10 @@ namespace RocketAgent.Watcher;
 using RocketAgent.Core;
 
 /// <summary>
-/// The long-lived collector of SPEC §1, started by a Scheduled Task at logon. Two ways in and no
-/// more: no arguments is the loop of §9, and <c>set-room</c> is the single write operation of
-/// §11 — there is no MCP surface here on purpose.
+/// The long-lived collector of SPEC §1, started by a Scheduled Task at logon. No arguments is
+/// the loop of §9; <c>set-room</c> is the single write operation of §11, and <c>install</c> and
+/// <c>uninstall</c> put the watcher into the system's service manager (§2). All three are human
+/// commands — there is no MCP surface here on purpose.
 /// </summary>
 public static class Program
 {
@@ -31,6 +32,19 @@ public static class Program
 
         try
         {
+            // The route is the first word alone (SPEC §11): set-room, install and uninstall are
+            // human operations that end, the bare binary is the loop that does not.
+            //
+            // install and uninstall are answered before settings.ini is read and before the
+            // database is opened, because neither needs a token or a row: install is the command
+            // a human runs first, and refusing it because the file it will later read is not
+            // written yet would be back to front (SPEC §2).
+            if (args.Length > 0
+                && args[0] is AutostartCommand.InstallName or AutostartCommand.UninstallName)
+            {
+                return Answer(await new AutostartCommand(Autostart(log, root), log).RunAsync(args));
+            }
+
             var settings = WatcherHostSettings.Read(CachePaths.SettingsFile(root));
 
             // SPEC §1: the watcher owns the schema, so this is the process that creates the file
@@ -38,11 +52,23 @@ public static class Program
             // the first row it has to write.
             using var cache = WatcherStartup.OpenCache(root);
 
-            // The route is the first word alone (SPEC §11): set-room is a human operation that
-            // ends, the bare binary is the loop that does not.
-            return args.Length > 0 && string.Equals(args[0], SetRoomCommand.Name, StringComparison.Ordinal)
-                ? SetRoom(args, cache, log)
-                : await CollectAsync(settings, cache, log, root);
+            if (args.Length == 0)
+            {
+                return await CollectAsync(settings, cache, log, root);
+            }
+
+            // A word that is none of the three is refused rather than quietly taken for one of
+            // them: a typo answered by the collector starting is a human who thinks he marked up
+            // a room (SPEC §11).
+            return Answer(
+                string.Equals(args[0], SetRoomCommand.Name, StringComparison.Ordinal)
+                    ? new SetRoomCommand(cache.Rooms, log).Run(args)
+                    : new WatcherCliResult
+                    {
+                        ExitCode = 1,
+                        Stderr = $"unknown command '{args[0]}' — {SetRoomCommand.Name}, "
+                            + $"{AutostartCommand.InstallName} or {AutostartCommand.UninstallName}",
+                    });
         }
         catch (CacheUnavailableException unavailable)
         {
@@ -55,14 +81,12 @@ public static class Program
     }
 
     /// <summary>
-    /// The one write operation of SPEC §11, and the exit code of the process is its exit code:
-    /// a refusal that came back as zero would be a script that carried on marking up rooms it
-    /// never marked up.
+    /// What a human command of SPEC §11 answers with, and the exit code of the process is its
+    /// exit code: a refusal that came back as zero would be a script that carried on believing
+    /// it had marked up a room, or that the collector comes up at the next logon.
     /// </summary>
-    private static int SetRoom(IReadOnlyList<string> args, SqliteCache cache, ILogSink log)
+    private static int Answer(WatcherCliResult result)
     {
-        var result = new SetRoomCommand(cache.Rooms, log).Run(args);
-
         if (result.Stdout.Length > 0)
         {
             Console.Out.WriteLine(result.Stdout);
@@ -75,6 +99,27 @@ public static class Program
 
         return result.ExitCode;
     }
+
+    /// <summary>
+    /// The service manager of this system (SPEC §2), pointed at the binary that is running right
+    /// now — <c>install</c> registers the executable the human just typed, not one guessed at.
+    ///
+    /// This is the only place <c>install</c> and <c>uninstall</c> can be reached from. An agent
+    /// reading untrusted message text has no business registering or removing a service on the
+    /// machine it runs on, so the two never leave the watcher's own command line (SPEC §11).
+    /// </summary>
+    private static IAutostart Autostart(ILogSink log, string root) =>
+        WatcherPlatform.Autostart(
+            HostSystem.Current,
+            new AutostartTarget
+            {
+                ExecutablePath = Environment.ProcessPath
+                    ?? throw new CacheUnavailableException(
+                        "the path of the running watcher is not known, so there is nothing to register"),
+                UserRoot = root,
+            },
+            new ProcessCommandLauncher(log),
+            log);
 
     /// <summary>
     /// The loop of SPEC §9 assembled over the real server, the real cache and the real
@@ -108,6 +153,13 @@ public static class Program
         // as processes. This is the only place ProcessAgentRunner is put together — everything
         // below it is decidable without a process, and a test that had to start `claude -p` would
         // be testing the machine.
+        // SPEC §2: the one place the running system is turned into a toast tool. Everything
+        // below holds INotifier, so neither the tick nor the loop nor the queue knows which of
+        // the three it got — and the queue is what makes the showing happen outside the tick.
+        var toasts = new NotificationQueue(
+            WatcherPlatform.ToastDisplay(HostSystem.Current, new ProcessCommandLauncher(log)),
+            log);
+
         var agents = new AgentPipeline(
             cache.Runs,
             cache.Rooms,
@@ -116,10 +168,21 @@ public static class Program
             clock,
             settings.Agent,
             log,
-            settings.Watcher);
+            settings.Watcher,
+            toasts);
 
         var tick = new WatcherTick(
-            server, cache.Rooms, tail, backfill, failures, clock, settings.Watcher, log, agents);
+            server,
+            cache.Rooms,
+            tail,
+            backfill,
+            failures,
+            clock,
+            settings.Watcher,
+            log,
+            new RoomNames(server, cache.Rooms),
+            agents,
+            toasts);
 
         using var stop = new CancellationTokenSource();
 
@@ -135,7 +198,7 @@ public static class Program
             LogLevel.Info,
             $"watcher started, poll_seconds={settings.Watcher.PollSeconds}");
 
-        await new WatcherLoop(tick, agents, delay, settings.Watcher, log).RunAsync(stop.Token);
+        await new WatcherLoop(tick, agents, delay, settings.Watcher, log, toasts).RunAsync(stop.Token);
 
         log.Write(LogLevel.Info, "watcher stopped");
         return 0;

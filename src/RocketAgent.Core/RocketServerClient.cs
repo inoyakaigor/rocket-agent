@@ -53,6 +53,28 @@ public sealed class RocketServerClient : IRocketServer
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<SubscriptionInfo>> GetSubscriptionsAsync(
+        DateTimeOffset? updatedSince,
+        CancellationToken cancellationToken = default)
+    {
+        var query = BuildQuery(("updatedSince", updatedSince is null ? null : RocketTime.ToIso(updatedSince.Value)));
+
+        var (body, status) = await SendAsync(
+            RocketEndpoints.SubscriptionsGet, query, roomId: null, cancellationToken);
+
+        using (body)
+        {
+            var update = body.RootElement.GetProperty("update")
+                .EnumerateArray()
+                .Select(ReadSubscription)
+                .ToList();
+
+            LogRequest(RocketEndpoints.SubscriptionsGet, roomId: null, status, update.Count);
+            return update;
+        }
+    }
+
+    /// <inheritdoc />
     public string UserId => _credentials.UserId;
 
     /// <inheritdoc />
@@ -225,6 +247,18 @@ public sealed class RocketServerClient : IRocketServer
 
         return pairs.Count == 0 ? string.Empty : "?" + string.Join("&", pairs);
     }
+
+    /// <summary>
+    /// SPEC §4: <c>rid</c> and not <c>_id</c> — the subscription has an id of its own, and the
+    /// room it points at is the only thing we want out of it.
+    /// </summary>
+    private static SubscriptionInfo ReadSubscription(JsonElement element) => new()
+    {
+        RoomId = element.GetProperty("rid").GetString()!,
+        Name = ReadString(element, "name"),
+        Fname = ReadString(element, "fname"),
+        UpdatedAt = RocketTime.ParseIso(element.GetProperty("_updatedAt").GetString()!),
+    };
 
     private static RoomInfo ReadRoomInfo(JsonElement element) => new()
     {

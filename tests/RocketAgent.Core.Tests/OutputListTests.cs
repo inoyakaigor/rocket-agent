@@ -10,7 +10,7 @@ public sealed class OutputListTests
     [Fact]
     public void RoomsTableNamesItsFieldsInTheHeaderOnlyOnce()
     {
-        var text = OutputFormat.Rooms([Room("room-a", "CRM-Frontend"), Room("room-b", "ENV_STAGING")]);
+        var text = OutputFormat.Rooms([Room("room-a", "CRM-Frontend"), Room("room-b", "ENV_STAGING")], Ceiling);
 
         Assert.Equal(1, Occurrences(text, "attention"));
     }
@@ -18,7 +18,7 @@ public sealed class OutputListTests
     [Fact]
     public void RoomsTablePutsTheHeaderOnTheFirstLine()
     {
-        var text = OutputFormat.Rooms([Room("room-a", "CRM-Frontend")]);
+        var text = OutputFormat.Rooms([Room("room-a", "CRM-Frontend")], Ceiling);
 
         Assert.Contains("attention", Lines(text)[0], StringComparison.Ordinal);
     }
@@ -26,7 +26,7 @@ public sealed class OutputListTests
     [Fact]
     public void RunsTableNamesItsFieldsInTheHeaderOnlyOnce()
     {
-        var text = OutputFormat.Runs([Run(1, RunStatus.Done), Run(2, RunStatus.WaitingUser)]);
+        var text = OutputFormat.Runs([Run(1, RunStatus.Done), Run(2, RunStatus.WaitingUser)], Ceiling);
 
         Assert.Equal(1, Occurrences(text, "status"));
     }
@@ -34,15 +34,19 @@ public sealed class OutputListTests
     [Fact]
     public void RunsTableSpendsOneLinePerRun()
     {
-        var text = OutputFormat.Runs([Run(1, RunStatus.Done), Run(2, RunStatus.WaitingUser)]);
+        var text = OutputFormat.Runs([Run(1, RunStatus.Done), Run(2, RunStatus.WaitingUser)], Ceiling);
 
         Assert.Equal(3, Lines(text).Length);
     }
 
+    /// <summary>The defaults of SPEC §3 — these tests are about shape, not about the ceiling.</summary>
+    private static readonly WatcherSettings Ceiling = new();
+
     private static RoomListEntry Room(string id, string name) => new()
     {
         RoomId = id,
-        Name = name,
+        Name = id,
+        Fname = name,
         Kind = RoomKind.PrivateGroup,
         Depth = RoomDepth.Recent,
         Attention = RoomAttention.Mentions,

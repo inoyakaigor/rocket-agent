@@ -40,7 +40,7 @@ public sealed class ListRoomsTests
         var world = new TestWorld();
         world.Rooms.Save(CacheRows.Room(RoomId));
 
-        Assert.Equal("CRM-Frontend", Single(world).Name);
+        Assert.Equal("CRM-Frontend", Single(world).Fname);
     }
 
     /// <summary>

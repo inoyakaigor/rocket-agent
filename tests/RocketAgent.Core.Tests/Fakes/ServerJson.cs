@@ -183,6 +183,33 @@ internal static class ServerJson
         """;
 
     /// <summary>
+    /// A direct message exactly as <c>rooms.get</c> hands one over (measured live): no
+    /// <c>name</c>, no <c>fname</c>, and the pair of logins in <c>usernames</c> instead.
+    /// </summary>
+    public static string DirectRoom(string id, DateTimeOffset updatedAt) =>
+        $$"""
+        {"_id":"{{id}}","t":"d","usernames":["i.zviagintsev","i.chsherbakov"],"_updatedAt":"{{Iso(updatedAt)}}","msgs":42}
+        """;
+
+    /// <summary>
+    /// One element of <c>subscriptions.get</c>'s <c>update[]</c>: <c>rid</c> points at the room,
+    /// and the subscription has an <c>_id</c> of its own that nothing reads.
+    /// </summary>
+    public static string Subscription(
+        string roomId,
+        string kind,
+        DateTimeOffset updatedAt,
+        string? name = null,
+        string? fname = null) =>
+        $$"""
+        {"_id":"sub-{{roomId}}","rid":"{{roomId}}","t":"{{kind}}","name":"{{name ?? roomId}}","fname":"{{fname ?? name ?? roomId}}","_updatedAt":"{{Iso(updatedAt)}}"}
+        """;
+
+    /// <summary>A <c>subscriptions.get</c> answer.</summary>
+    public static string Subscriptions(params string[] subscriptions) =>
+        $$"""{"update":[{{string.Join(",", subscriptions)}}],"remove":[],"success":true}""";
+
+    /// <summary>
     /// An element of <c>remove[]</c>. The published schema types these as a bare object and
     /// there is no measurement of one, so nothing is put in beyond <c>_id</c> — the one field
     /// SPEC §4 needs out of that array.

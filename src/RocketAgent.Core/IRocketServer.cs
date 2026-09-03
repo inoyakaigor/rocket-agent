@@ -33,6 +33,16 @@ public interface IRocketServer
     Task<IReadOnlyList<TeamRef>> GetTeamsAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// <c>GET /api/v1/subscriptions.get?updatedSince=</c> — the two names of every room
+    /// (SPEC §5). A delta of the same shape as <c>rooms.get</c>; only <c>update[]</c> is read,
+    /// because a room that is gone is already told to us by <c>rooms.get</c>'s <c>remove[]</c>
+    /// and a second source for that fact could only disagree with the first.
+    /// </summary>
+    Task<IReadOnlyList<SubscriptionInfo>> GetSubscriptionsAsync(
+        DateTimeOffset? updatedSince,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// One page of the backwards walk (SPEC §6). Sends
     /// <c>latest</c> (omitted when <paramref name="latest"/> is <c>null</c>), <c>count</c>
     /// and <c>showThreadMessages=true</c> against the history endpoint of the room kind.

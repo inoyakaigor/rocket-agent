@@ -15,6 +15,20 @@ public static class OutputFormat
     /// <summary>Put where a body was cut by <c>message_max_chars</c> (SPEC §11).</summary>
     public const string BodyCutMark = "…[обрезано]";
 
+    /// <summary>
+    /// Put where a table cell was cut by <see cref="CellMaxChars"/>. Shorter than
+    /// <see cref="BodyCutMark"/> on purpose: a table line is read across, and a word of
+    /// apparatus per column would drown the data.
+    /// </summary>
+    public const string CellCutMark = "…";
+
+    /// <summary>
+    /// The widest a table cell may be. A column is padded to its widest value, so one room whose
+    /// fname is a whole task title makes every other line 150 characters of spaces — measured on
+    /// the live cache, that one room was most of a 55819-character answer.
+    /// </summary>
+    public const int CellMaxChars = 48;
+
     /// <summary>Indent of a message body — two spaces, which is what makes the parse unambiguous.</summary>
     public const string BodyIndent = "  ";
 
@@ -24,14 +38,26 @@ public static class OutputFormat
     /// <summary>Between two columns of a table: spaces, never a border (SPEC §11).</summary>
     private const string ColumnGap = "  ";
 
-    /// <summary><c>list_rooms</c> as a table: header once, columns aligned with spaces, no borders.</summary>
-    public static string Rooms(IReadOnlyList<RoomListEntry> rooms) =>
+    /// <summary>One line ending, everywhere — the caller reads the answer as bytes (SPEC §11).</summary>
+    private const char Newline = '\n';
+
+    /// <summary>
+    /// <c>list_rooms</c> as a table: header once, columns aligned with spaces, no borders. Both
+    /// names are columns of their own (SPEC §4): <c>name</c> is what the room is addressed by
+    /// and what a personal chat's counterpart signs with, <c>fname</c> is what they are called.
+    /// </summary>
+    public static string Rooms(IReadOnlyList<RoomListEntry> rooms, WatcherSettings settings) =>
         Table(
-            ["room_id", "name", "kind", "depth", "attention", "coverage_from", "coverage_to", "cached"],
+            ["room_id", "name", "fname", "kind", "depth", "attention", "coverage_from", "coverage_to", "cached"],
             rooms.Select(room => new[]
             {
                 room.RoomId,
                 room.Name,
+
+                // Empty means "the same as name", which is the case for most channels. Repeating
+                // it would spend about fifty characters a line on nothing — and the ceiling that
+                // pays for it is measured in whole rooms dropped off the end of the list.
+                string.Equals(room.Fname, room.Name, StringComparison.Ordinal) ? string.Empty : room.Fname,
 
                 // The raw t of rooms.get — the same letter the header of a transcript carries.
                 RoomKinds.ToRaw(room.Kind),
@@ -40,7 +66,8 @@ public static class OutputFormat
                 Moment(room.CoverageFrom),
                 Moment(room.CoverageTo),
                 room.CachedMessages.ToString(CultureInfo.InvariantCulture),
-            }));
+            }),
+            settings);
 
     /// <summary>
     /// <c>list_runs</c> as a table, by the same rule as <see cref="Rooms"/>. The columns are the
@@ -48,7 +75,7 @@ public static class OutputFormat
     /// for a personal run and a room for a digest one, and a header saying <c>message_id</c>
     /// would name the wrong thing on every digest line.
     /// </summary>
-    public static string Runs(IReadOnlyList<AgentRun> runs) =>
+    public static string Runs(IReadOnlyList<AgentRun> runs, WatcherSettings settings) =>
         Table(
             ["id", "subject_id", "category", "mode", "status", "started_at", "finished_at"],
             runs.Select(run => new[]
@@ -60,7 +87,8 @@ public static class OutputFormat
                 Lower(run.Status),
                 Moment(run.StartedAt),
                 Moment(run.FinishedAt),
-            }));
+            }),
+            settings);
 
     /// <summary>
     /// One room as a transcript: a header with freshness and coverage, then a metadata line and
@@ -191,21 +219,63 @@ public static class OutputFormat
     /// the widest value. The padding of the last column is trimmed, so no line carries an
     /// invisible tail.
     /// </summary>
-    private static string Table(string[] header, IEnumerable<string[]> rows)
+    private static string Table(string[] header, IEnumerable<string[]> rows, WatcherSettings settings)
+    {
+        var records = rows.Select(row => row.Select(Cell).ToArray()).ToList();
+
+        var whole = Render(header, records);
+        if (whole.Length <= settings.OutputMaxChars)
+        {
+            return whole;
+        }
+
+        // SPEC §11: whole records off the end, and the cut is announced. Rendered afresh on every
+        // step rather than cut out of the finished text: a column is padded to its widest value,
+        // so dropping the one room whose fname is a task title makes every remaining line
+        // narrower — and a cut measured against the old widths would throw away rooms that fit.
+        var shown = records.Count;
+        string answer;
+
+        do
+        {
+            shown--;
+            answer = Render(header, records.Take(shown).ToList())
+                + Newline
+                + $"# показано {shown} из {records.Count}";
+        }
+        while (shown > 0 && answer.Length > settings.OutputMaxChars);
+
+        return answer;
+    }
+
+    /// <summary>
+    /// The header and these records, columns padded to the widest value among them. The padding
+    /// of the last column is trimmed, so no line carries an invisible tail.
+    /// </summary>
+    private static string Render(string[] header, IReadOnlyList<string[]> records)
     {
         var lines = new List<string[]> { header };
-        lines.AddRange(rows);
+        lines.AddRange(records);
 
         var widths = header
             .Select((_, column) => lines.Max(line => line[column].Length))
             .ToArray();
 
         return string.Join(
-            '\n',
+            Newline,
             lines.Select(line => string.Join(
                 ColumnGap,
                 line.Select((cell, column) => cell.PadRight(widths[column]))).TrimEnd()));
     }
+
+    /// <summary>
+    /// One cell, cut to <see cref="CellMaxChars"/> and marked where it was cut. The mark counts
+    /// against the ceiling, so a cut cell is never wider than an uncut one.
+    /// </summary>
+    private static string Cell(string value) =>
+        value.Length <= CellMaxChars
+            ? value
+            : value[..(CellMaxChars - CellCutMark.Length)] + CellCutMark;
 
     /// <summary>SPEC §4: one time format everywhere, and an absent instant says so outright.</summary>
     private static string Moment(DateTimeOffset? value) =>

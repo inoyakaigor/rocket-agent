@@ -8,8 +8,17 @@ public sealed record RoomListEntry
 {
     public required string RoomId { get; init; }
 
-    /// <summary>The display name — the only name the human knows (SPEC §4).</summary>
+    /// <summary>
+    /// What the room is addressed by (SPEC §4): the channel slug, or — for a direct message —
+    /// the counterpart's login, which is also what their messages are signed with.
+    /// </summary>
     public required string Name { get; init; }
+
+    /// <summary>
+    /// What the room is called: the display name, or the counterpart's human name. Both are
+    /// shown, because a person is looked for by either (SPEC §4, §11).
+    /// </summary>
+    public required string Fname { get; init; }
 
     public required RoomKind Kind { get; init; }
 

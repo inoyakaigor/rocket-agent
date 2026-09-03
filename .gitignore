@@ -10,3 +10,6 @@ TestResults/
 # Локальное и секретное: токен Rocket.Chat живёт здесь и в репозиторий не попадает
 *.env.production
 .claude/settings.local.json
+
+# Python: черновые скрипты обработки картинок
+__pycache__/

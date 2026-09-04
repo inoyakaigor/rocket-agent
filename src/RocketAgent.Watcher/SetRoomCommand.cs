@@ -102,70 +102,21 @@ public sealed class SetRoomCommand
             }
         }
 
-        if (depth is null && attention is null)
+        // SPEC §4, §6, §11: the rules of the markup itself live in Core, because the reader's
+        // debug tool of §11.1 reaches the same operation. What stays here is the command line
+        // and the words a human reads.
+        var applied = RoomMarkup.Apply(_rooms, wanted, depth, attention);
+
+        if (applied.Refusal is { } refusal)
         {
-            return Refusal($"nothing to set on '{wanted}'. {Usage}");
+            return Refusal(depth is null && attention is null ? $"{refusal}. {Usage}" : refusal);
         }
 
-        // A room nobody has heard of is a refusal: doing nothing quietly would look exactly like
-        // a room that was marked up (SPEC §11).
-        var found = _rooms.All().Where(room => IsNamed(room, wanted)).ToList();
-
-        if (found.Count == 0)
-        {
-            return Refusal(
-                $"no room named '{wanted}' — the watcher knows a room by its name or by the "
-                + "name shown in the client (SPEC §4)");
-        }
-
-        if (found.Count > 1)
-        {
-            // Two rooms answering to one name is rare, and picking one of them would be a silent
-            // guess about which chat the human meant to widen.
-            return Refusal(
-                $"'{wanted}' names {found.Count.ToString(CultureInfo.InvariantCulture)} rooms — "
-                + "mark them up one at a time");
-        }
-
-        var before = found[0];
-        var after = before with
-        {
-            Depth = depth ?? before.Depth,
-            Attention = attention ?? before.Attention,
-        };
-
-        // SPEC §6: the one asymmetry of the two borders. Widening clears backfill_done so the
-        // walk carries on from the same synced_from — leaving the flag set would make the wider
-        // border a setting that changes nothing. Narrowing deletes nothing: the border is "how
-        // far to read", not retention.
-        if (Widens(before.Depth, after.Depth))
-        {
-            after = after with { BackfillDone = false };
-        }
-
-        _rooms.Save(after);
-
-        var line = $"{Name} {after.Id} depth={RoomDepths.ToRaw(after.Depth)} "
-            + $"attention={RoomAttentions.ToRaw(after.Attention)}";
+        var line = $"{Name} {applied.Line}";
         _log.Write(LogLevel.Info, line);
 
         return new WatcherCliResult { ExitCode = 0, Stdout = line };
     }
-
-    /// <summary>
-    /// SPEC §4 keeps both names because they diverge on rename and on discussions, and
-    /// <c>fname</c> is the one the human has actually seen.
-    /// </summary>
-    private static bool IsNamed(Room room, string wanted) =>
-        string.Equals(room.Name, wanted, StringComparison.Ordinal)
-        || string.Equals(room.Fname, wanted, StringComparison.Ordinal);
-
-    /// <summary>
-    /// How far back a border reaches. SPEC §4 says <c>unset</c> and <c>none</c> behave alike —
-    /// neither walks history — so they share a step, and only a move to a border that reaches
-    /// further counts as widening (SPEC §6).
-    /// </summary>
-    private static bool Widens(RoomDepth from, RoomDepth to) => Reach(to) > Reach(from);
 
     private static int Reach(RoomDepth depth) => depth switch
     {

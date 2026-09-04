@@ -14,8 +14,28 @@ public sealed class McpSurface
     private readonly ReadOperations _operations;
     private readonly WatcherSettings _settings;
 
-    public McpSurface(ReadOperations operations, WatcherSettings settings)
+    /// <summary>
+    /// Needed by the one gated tool of SPEC §11.1 and by nothing else, so it is optional: a
+    /// surface assembled without it simply has no <c>set_room</c> to offer, which is what the
+    /// release registration wants.
+    /// </summary>
+    private readonly IRoomStore? _rooms;
+
+    public McpSurface(
+        ReadOperations operations,
+        WatcherSettings settings,
+        IRoomStore? rooms = null,
+        bool debug = false)
     {
+        _rooms = rooms;
+
+        // SPEC §11.1: the gated tools are added here, at construction, out of a flag that came
+        // off the command line. Not decided per call — a surface whose list of tools could
+        // change during its life is one an agent could talk into changing it.
+        Tools = debug && rooms is not null
+            ? [.. ReadTools, .. DebugTools.All]
+            : ReadTools;
+
         // The same ReadOperations both surfaces stand on, never a second copy of the read order
         // of SPEC §6 — a copy would be a second place for the freshness window to drift.
         _operations = operations;
@@ -29,7 +49,10 @@ public sealed class McpSurface
     /// "not implemented yet" it cannot tell from a breakage. All eight operations of the table
     /// of §11 are here; the one operation that changes the collector deliberately is not.
     /// </summary>
-    public IReadOnlyList<McpToolDescriptor> Tools { get; } =
+    public IReadOnlyList<McpToolDescriptor> Tools { get; }
+
+    /// <summary>The eight operations of the §11 table, the whole release surface.</summary>
+    private static IReadOnlyList<McpToolDescriptor> ReadTools { get; } =
     [
         new McpToolDescriptor
         {
@@ -188,6 +211,16 @@ public sealed class McpSurface
                 // tool error naming it — never as an empty success, which the agent could not
                 // tell from a run that finished with nothing to say.
                 "get_run" => Listed([_operations.GetRun(Number(arguments, "id"))]),
+                // SPEC §11.1: reachable only when the flag put it in the list above, so a call
+                // without the flag falls through to the refusal below — and _rooms cannot be
+                // null here, because the tool is not offered without it.
+                DebugTools.SetRoom when Tools.Any(offered => offered.Name == DebugTools.SetRoom) =>
+                    Marked(RoomMarkup.Apply(
+                        _rooms!,
+                        Required(arguments, "room"),
+                        Depth(arguments, "depth"),
+                        Attention(arguments, "attention"))),
+
                 _ => Failed($"tool '{tool}' is not registered on this surface"),
             };
         }
@@ -203,6 +236,16 @@ public sealed class McpSurface
 
     private static McpToolArgument Argument(string name, string description, bool required) =>
         new() { Name = name, Description = description, Required = required };
+
+    /// <summary>
+    /// SPEC §11.1: a refusal from the markup is a tool error carrying its wording, and a change
+    /// comes back as the line the watcher's own command prints. An empty success would leave an
+    /// agent unable to tell "the room is now downloading" from "nothing happened".
+    /// </summary>
+    private static McpToolResult Marked(RoomMarkupResult applied) =>
+        applied.Refusal is { } refusal
+            ? Failed(refusal)
+            : new McpToolResult { IsError = false, Line = applied.Line };
 
     /// <summary>
     /// SPEC §11 gives <c>get_history</c> two readings in one operation: a closed range when both

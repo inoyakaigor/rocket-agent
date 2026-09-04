@@ -40,7 +40,13 @@ public static class Program
 
             if (Route(args) == ReaderRoute.Mcp)
             {
-                await McpStdioServer.RunAsync(new McpSurface(operations, settings.Watcher));
+                // SPEC §11.1: the gated tools come from the command line and from nowhere else.
+                // The room store travels with the flag, so a surface without it has no set_room
+                // to offer even by mistake.
+                var debug = args.Contains(McpStdioServer.DebugFlag, StringComparer.Ordinal);
+
+                await McpStdioServer.RunAsync(
+                    new McpSurface(operations, settings.Watcher, cache.Rooms, debug));
                 return 0;
             }
 

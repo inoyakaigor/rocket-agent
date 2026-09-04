@@ -49,6 +49,14 @@ public sealed record McpToolResult
     public string? FilePath { get; init; }
 
     /// <summary>
+    /// The one line an operation that changed something answers with (SPEC §11.1) — today only
+    /// the gated <c>set_room</c>. Its own field and not <see cref="FilePath"/>: a path on disk
+    /// and a report of a change are different facts, and a caller that had to guess which one it
+    /// got would guess wrong on the day the other arrives.
+    /// </summary>
+    public string? Line { get; init; }
+
+    /// <summary>
     /// Ids of the messages whose body was cut by <c>message_max_chars</c>, so each can be asked
     /// for separately and in full (SPEC §11).
     /// </summary>

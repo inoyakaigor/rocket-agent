@@ -32,9 +32,19 @@ public sealed class MentionsMe
     private readonly MyTeams _teams;
     private readonly IMessageStore _messages;
     private readonly string _userId;
+    private readonly WatcherSettings _settings;
+    private readonly ILogSink _log;
 
-    public MentionsMe(MyTeams teams, IMessageStore messages, ServerCredentials credentials)
-        : this(teams, messages, credentials.UserId)
+    /// <summary>Names off the blacklist that matched no team, already reported once.</summary>
+    private readonly HashSet<string> _reported = new(StringComparer.OrdinalIgnoreCase);
+
+    public MentionsMe(
+        MyTeams teams,
+        IMessageStore messages,
+        ServerCredentials credentials,
+        WatcherSettings settings,
+        ILogSink log)
+        : this(teams, messages, credentials.UserId, settings, log)
     {
     }
 
@@ -43,11 +53,18 @@ public sealed class MentionsMe
     /// writers of the cache hold the client rather than the credentials — the id then comes off
     /// <see cref="IRocketServer.UserId"/>.
     /// </summary>
-    public MentionsMe(MyTeams teams, IMessageStore messages, string userId)
+    public MentionsMe(
+        MyTeams teams,
+        IMessageStore messages,
+        string userId,
+        WatcherSettings settings,
+        ILogSink log)
     {
         _teams = teams;
         _messages = messages;
         _userId = userId;
+        _settings = settings;
+        _log = log;
     }
 
     /// <summary>
@@ -115,7 +132,7 @@ public sealed class MentionsMe
             // single team entry needs no teams.list, so an ordinary tick costs no extra request
             // and only the hourly one does. An @all is not a team entry and buys no request
             // either, which is what keeps the price of a tick where §6 counts it.
-            var mine = await _teams.CurrentAsync(cancellationToken);
+            var mine = Wanted(await _teams.CurrentAsync(cancellationToken));
             if (teams.Any(mentioned => mine.Any(team => Same(team.Id, mentioned))))
             {
                 return MentionsMeState.Personal;
@@ -150,6 +167,40 @@ public sealed class MentionsMe
 
         _messages.Upsert(row);
         return row;
+    }
+
+    /// <summary>
+    /// The user's teams minus the ones SPEC §3 says do not concern him. Matched by name here and
+    /// compared by id afterwards, so the blacklist stays readable while the decision stays on
+    /// the identifier §12.21 requires.
+    ///
+    /// A name that matches none of his teams is reported once — not per message, or an hourly
+    /// list would become a log line a minute. Silence would be the real cost of writing this by
+    /// name: after a rename the entry does nothing and the mentions come back unexplained.
+    /// </summary>
+    private IReadOnlyList<TeamRef> Wanted(IReadOnlyList<TeamRef> mine)
+    {
+        if (_settings.IgnoredTeams.Count == 0)
+        {
+            return mine;
+        }
+
+        foreach (var name in _settings.IgnoredTeams)
+        {
+            if (!mine.Any(team => string.Equals(team.Name, name, StringComparison.OrdinalIgnoreCase))
+                && _reported.Add(name))
+            {
+                _log.Write(
+                    LogLevel.Warning,
+                    $"ignore_teams names '{name}', which is none of your teams — "
+                    + "a renamed team leaves the entry doing nothing (SPEC §3)");
+            }
+        }
+
+        return mine
+            .Where(team => !_settings.IgnoredTeams.Any(
+                name => string.Equals(team.Name, name, StringComparison.OrdinalIgnoreCase)))
+            .ToList();
     }
 
     /// <summary>

@@ -38,6 +38,11 @@ public sealed record ReaderSettings
                 DeletesMinutes = Number(values, "watcher.deletes_minutes", defaults.DeletesMinutes),
                 OutputMaxChars = Number(values, "watcher.output_max_chars", defaults.OutputMaxChars),
                 MessageMaxChars = Number(values, "watcher.message_max_chars", defaults.MessageMaxChars),
+
+                // SPEC §9: the reader marks messages too, on the tail it catches up, so it has
+                // to read the same blacklist — otherwise the mark on one row would depend on
+                // which of the two processes happened to write it.
+                IgnoredTeams = List(values, "mentions.ignore_teams"),
             },
         };
     }
@@ -73,6 +78,11 @@ public sealed record ReaderSettings
 
         return values;
     }
+
+    private static IReadOnlyList<string> List(IReadOnlyDictionary<string, string> values, string key) =>
+        values.TryGetValue(key, out var value)
+            ? value.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            : [];
 
     private static string Text(IReadOnlyDictionary<string, string> values, string key) =>
         values.TryGetValue(key, out var value) && value.Length > 0

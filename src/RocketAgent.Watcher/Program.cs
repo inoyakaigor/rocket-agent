@@ -146,7 +146,12 @@ public static class Program
         using var http = new HttpClient { BaseAddress = settings.Credentials.BaseUrl };
         var server = new RocketServerClient(http, settings.Credentials, log);
 
-        var mentions = new MentionsMe(new MyTeams(server, clock, log), cache.Messages, settings.Credentials);
+        var mentions = new MentionsMe(
+            new MyTeams(server, clock, log),
+            cache.Messages,
+            settings.Credentials,
+            settings.Watcher,
+            log);
         var files = new FileSync(server, cache.Files, clock, root);
         var failures = new FailurePolicy(cache.Rooms, clock, delay, log);
 

@@ -128,7 +128,12 @@ public static class Program
         var log = new ConsoleLog();
         var http = new HttpClient { BaseAddress = settings.Credentials.BaseUrl };
         var server = new RocketServerClient(http, settings.Credentials, log);
-        var mentions = new MentionsMe(new MyTeams(server, clock, log), cache.Messages, settings.Credentials);
+        var mentions = new MentionsMe(
+            new MyTeams(server, clock, log),
+            cache.Messages,
+            settings.Credentials,
+            settings.Watcher,
+            log);
         // SPEC §8: one FileSync for the writer and for get_file — the rules of "is this file
         // already on disk" must have a single answer.
         var files = new FileSync(server, cache.Files, clock, root);

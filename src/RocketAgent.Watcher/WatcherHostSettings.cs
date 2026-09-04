@@ -66,6 +66,12 @@ public sealed record WatcherHostSettings
                 DigestMax = Number(values, "watcher.digest_max"),
                 OutputMaxChars = Number(values, "watcher.output_max_chars"),
                 MessageMaxChars = Number(values, "watcher.message_max_chars"),
+
+                // SPEC §3: optional, unlike everything above it. An empty list is the behaviour
+                // the client had before the section existed, so a file without it is not a file
+                // missing a key — and a required blacklist would refuse to start over a line
+                // that says "nothing to ignore".
+                IgnoredTeams = List(values, "mentions.ignore_teams"),
             },
 
             // SPEC §3, §10: the [agent] section and every [category.*] are parsed where the
@@ -110,6 +116,15 @@ public sealed record WatcherHostSettings
 
         return values;
     }
+
+    /// <summary>
+    /// A comma-separated list, empty when the key is absent. Blanks are dropped rather than
+    /// kept as an empty name that would match no team and be reported every start.
+    /// </summary>
+    private static IReadOnlyList<string> List(IReadOnlyDictionary<string, string> values, string key) =>
+        values.TryGetValue(key, out var value)
+            ? value.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            : [];
 
     private static string Text(IReadOnlyDictionary<string, string> values, string key) =>
         values.TryGetValue(key, out var value) && value.Length > 0

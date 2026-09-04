@@ -162,7 +162,7 @@ internal sealed class TestWorld
     /// walk, because §9 requires the mark on every write path; one instance keeps
     /// <c>teams.list</c> at one request an hour (SPEC §5).
     /// </summary>
-    public MentionsMe Mentions => _mentions ??= new MentionsMe(Teams, Messages, Credentials);
+    public MentionsMe Mentions => _mentions ??= new MentionsMe(Teams, Messages, Credentials, Settings, Log);
 
     /// <summary>The <c>[agent]</c> and <c>[category.*]</c> sections this world runs on (SPEC §3).</summary>
     public AgentSettings AgentSettings { get; }

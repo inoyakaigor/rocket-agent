@@ -38,4 +38,17 @@ public sealed record WatcherSettings
 
     /// <summary>Ceiling on the body of one message inside an answer (SPEC §3, §11).</summary>
     public int MessageMaxChars { get; init; } = 4_000;
+
+    /// <summary>
+    /// Teams whose mentions do not concern the user, by name (SPEC §3, §9). He is in six teams
+    /// and is genuinely wanted in some of them only; without this, a mention of a team he
+    /// belongs to but is never needed in raises a toast and an agent run exactly like one
+    /// addressed to him.
+    ///
+    /// Names and not ids, because a human writes this line and a name is what he knows. The
+    /// mark is still decided on <c>_id</c> — the name is resolved through <c>teams.list</c>
+    /// first, and a name that resolves to nothing is reported rather than ignored: a renamed
+    /// team would otherwise switch the entry off with no sign of it anywhere.
+    /// </summary>
+    public IReadOnlyList<string> IgnoredTeams { get; init; } = [];
 }

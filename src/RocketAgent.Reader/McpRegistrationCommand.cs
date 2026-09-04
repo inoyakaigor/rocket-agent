@@ -26,6 +26,15 @@ public sealed class McpRegistrationCommand
     /// </summary>
     public const string ServerName = "rocket-agent";
 
+    /// <summary>
+    /// The development build's own name, so the two registrations sit side by side instead of
+    /// overwriting each other. This is the operational half of SPEC §11.1: a release build stays
+    /// in the client the human reads his chats through, while a development build is rebuilt in
+    /// the middle of a session — one name for both would mean every rebuild broke the working
+    /// one under his hands.
+    /// </summary>
+    public const string DebugServerName = "rocket-agent-debug";
+
     /// <summary>SPEC §11: zero on success, non-zero on a refusal.</summary>
     private const int Success = 0;
 
@@ -40,7 +49,8 @@ public sealed class McpRegistrationCommand
         _executablePath = executablePath;
     }
 
-    private static string Usage => $"usage: rocket-reader {InstallName}|{UninstallName}";
+    private static string Usage =>
+        $"usage: rocket-reader {InstallName}|{UninstallName} [{McpStdioServer.DebugFlag}]";
 
     /// <summary>
     /// Applies one of the two verbs to every host and prints what happened at each. The report
@@ -54,12 +64,25 @@ public sealed class McpRegistrationCommand
             return Refusal(Usage);
         }
 
-        // Nothing else is accepted after the verb: an argument the command does not understand
-        // is refused rather than ignored, or a human is told a switch he mistyped was applied
-        // (SPEC §11).
-        if (args.Count > 1)
+        // One switch and nothing else: an argument the command does not understand is refused
+        // rather than ignored, or a human is told a switch he mistyped was applied — and here
+        // that would mean believing he registered the development build when he registered the
+        // release one (SPEC §11).
+        var debug = false;
+
+        if (args.Count > 2)
         {
-            return Refusal($"unknown argument '{args[1]}'. {Usage}");
+            return Refusal($"unknown argument '{args[2]}'. {Usage}");
+        }
+
+        if (args.Count == 2)
+        {
+            if (!string.Equals(args[1], McpStdioServer.DebugFlag, StringComparison.Ordinal))
+            {
+                return Refusal($"unknown argument '{args[1]}'. {Usage}");
+            }
+
+            debug = true;
         }
 
         var installing = args[0] switch
@@ -74,13 +97,17 @@ public sealed class McpRegistrationCommand
             return Refusal($"unknown command '{args[0]}'. {Usage}");
         }
 
+        // Which binary is registered is settled by which binary was run, the way the watcher's
+        // autostart settles it: the flag chooses the name and the arguments, never the path.
+        var name = debug ? DebugServerName : ServerName;
+
         var reports = _hosts
             .Select(host => installing.Value
-                ? McpConfigFile.Install(host, ServerName, _executablePath)
-                : McpConfigFile.Remove(host, ServerName))
+                ? McpConfigFile.Install(host, name, _executablePath, debug)
+                : McpConfigFile.Remove(host, name))
             .ToList();
 
-        return Answer(reports, installing.Value);
+        return Answer(reports, installing.Value, name, debug);
     }
 
     /// <summary>
@@ -109,7 +136,11 @@ public sealed class McpRegistrationCommand
     /// machine is not a failure — but an <c>install</c> that reached no client at all is, because
     /// otherwise a zero says the agent can read the chat when nothing was registered anywhere.
     /// </summary>
-    private CliResult Answer(IReadOnlyList<McpRegistrationReport> reports, bool installing)
+    private CliResult Answer(
+        IReadOnlyList<McpRegistrationReport> reports,
+        bool installing,
+        string serverName,
+        bool debug)
     {
         var lines = new List<string>();
 
@@ -120,7 +151,10 @@ public sealed class McpRegistrationCommand
             if (report.Outcome is McpRegistrationOutcome.Refused)
             {
                 lines.Add($"  {report.Detail}");
-                lines.Add(McpConfigFile.Snippet(report.Host, ServerName, _executablePath));
+                // The name and the flag of the registration that was actually asked for: a
+                // refused install of the development build must not hand out the release
+                // snippet, or a human pastes an entry that starts a different server.
+                lines.Add(McpConfigFile.Snippet(report.Host, serverName, _executablePath, debug));
             }
             else if (report.Outcome is McpRegistrationOutcome.Absent)
             {

@@ -23,6 +23,15 @@ public static class McpStdioServer
     public const string Verb = "mcp";
 
     /// <summary>
+    /// The switch that opens the diagnostic tools (SPEC §11.1). Given on the command line and
+    /// never as a tool call: an agent reads message text other people wrote, and it cannot
+    /// rewrite its own arguments — so which tools exist is decided by the human who wrote the
+    /// registration, and the read-only promise of §11 holds by construction rather than by
+    /// review. A tool that turned the others on would make that promise a matter of attention.
+    /// </summary>
+    public const string DebugFlag = "--debug";
+
+    /// <summary>
     /// What the SDK server announces to the client, built out of <see cref="McpSurface.Tools"/>
     /// and out of nothing else.
     /// </summary>

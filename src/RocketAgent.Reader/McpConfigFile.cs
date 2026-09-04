@@ -28,7 +28,11 @@ public static class McpConfigFile
     /// second run finds the entry it would write already there and does not touch the file at
     /// all, so registering twice cannot duplicate anything or move a byte.
     /// </summary>
-    public static McpRegistrationReport Install(McpHost host, string serverName, string executablePath)
+    public static McpRegistrationReport Install(
+        McpHost host,
+        string serverName,
+        string executablePath,
+        bool debug = false)
     {
         var folder = Path.GetDirectoryName(host.ConfigPath)!;
 
@@ -53,7 +57,7 @@ public static class McpConfigFile
             return Report(host, McpRegistrationOutcome.Refused, refusal);
         }
 
-        var wanted = Entry(host, executablePath);
+        var wanted = Entry(host, executablePath, debug);
 
         // Nothing to do is nothing written. The alternative — rewriting an identical tree — would
         // reformat the file on every run of a command whose whole promise is that it changes one
@@ -122,11 +126,15 @@ public static class McpConfigFile
     /// built from the same <see cref="Entry"/> the write uses: a snippet assembled separately
     /// would be advice to install something other than what the command installs.
     /// </summary>
-    public static string Snippet(McpHost host, string serverName, string executablePath) =>
+    public static string Snippet(
+        McpHost host,
+        string serverName,
+        string executablePath,
+        bool debug = false) =>
         JsonLayout.Default.Render(
             new JsonObject
             {
-                [host.ServersKey] = new JsonObject { [serverName] = Entry(host, executablePath) },
+                [host.ServersKey] = new JsonObject { [serverName] = Entry(host, executablePath, debug) },
             });
 
     /// <summary>
@@ -134,7 +142,7 @@ public static class McpConfigFile
     /// executable and the word that raises its MCP transport. Not a guessed path and not a
     /// launcher — the client starts this binary directly.
     /// </summary>
-    private static JsonObject Entry(McpHost host, string executablePath)
+    private static JsonObject Entry(McpHost host, string executablePath, bool debug)
     {
         var entry = new JsonObject();
 
@@ -146,7 +154,12 @@ public static class McpConfigFile
         }
 
         entry["command"] = executablePath;
-        entry["args"] = new JsonArray(McpStdioServer.Verb);
+        // SPEC §11.1: the debug registration asks the server it starts for the diagnostic
+        // tools. The flag lives here and not in a setting, because it is the registration that
+        // decides which of the two servers this entry is.
+        entry["args"] = debug
+            ? new JsonArray(McpStdioServer.Verb, McpStdioServer.DebugFlag)
+            : new JsonArray(McpStdioServer.Verb);
 
         return entry;
     }

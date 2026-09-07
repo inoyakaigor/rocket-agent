@@ -7,6 +7,13 @@ namespace RocketAgent.Reader;
 /// structures, skipping the serialisation into text, and carries the same truncation marks.
 /// A refused operation comes back as a tool error and never as an empty success — an agent
 /// cannot tell "nobody wrote there" from "we were not allowed to look" otherwise.
+///
+/// Every field an operation does not answer with is <c>null</c> and is left out of the JSON
+/// (<see cref="McpJson"/>): nine of them rode on every answer, of which one or two are ever
+/// relevant, and on a <c>get_file</c> answer they were more of it than the path. A field the
+/// operation <b>does</b> answer with is set even when it holds nothing, and the difference
+/// carries meaning — an absent <c>RunList</c> says "this operation does not answer with runs",
+/// an empty one says "the watcher did nothing", and the two must not read the same.
 /// </summary>
 public sealed record McpToolResult
 {
@@ -17,29 +24,33 @@ public sealed record McpToolResult
 
     /// <summary>
     /// The lines of <c>list_rooms</c> (SPEC §11), handed over as structures like everything else
-    /// on this surface. Empty for every operation that answers with messages.
+    /// on this surface. Empty when nothing matched the filters, absent for every other operation.
     /// </summary>
-    public IReadOnlyList<RoomListEntry> RoomList { get; init; } = [];
+    public IReadOnlyList<RoomListEntry>? RoomList { get; init; }
 
     /// <summary>
     /// The lines of <c>list_runs</c>, and the single run of <c>get_run</c> (SPEC §11) — again as
-    /// structures, because rendering a list into a table is the CLI's half of §11. Empty for
-    /// every operation that answers with messages.
+    /// structures, because rendering a list into a table is the CLI's half of §11.
     /// </summary>
-    public IReadOnlyList<AgentRun> RunList { get; init; } = [];
+    public IReadOnlyList<AgentRun>? RunList { get; init; }
 
-    public IReadOnlyList<CachedMessage> Messages { get; init; } = [];
+    /// <summary>
+    /// The records of an operation that answers with messages, already cut to the ceilings of
+    /// §11 — never the whole of what the core found, when that did not fit.
+    /// </summary>
+    public IReadOnlyList<CachedMessage>? Messages { get; init; }
 
     /// <summary>
     /// Freshness one entry per room the answer touched (SPEC §11) — one for a single-room
     /// operation, one per room for <c>search_messages</c>.
     /// </summary>
-    public IReadOnlyList<RoomFreshness> Rooms { get; init; } = [];
+    public IReadOnlyList<RoomFreshness>? Rooms { get; init; }
 
-    public int ShownMessages { get; init; }
+    /// <summary>How many records <see cref="Messages"/> holds — the half of §11's "shown out of".</summary>
+    public int? ShownMessages { get; init; }
 
     /// <summary>How many messages the answer would have held without the ceiling.</summary>
-    public int TotalMessages { get; init; }
+    public int? TotalMessages { get; init; }
 
     /// <summary>
     /// The local path <c>get_file</c> answers with (SPEC §8, §11). <c>null</c> for every
@@ -58,7 +69,8 @@ public sealed record McpToolResult
 
     /// <summary>
     /// Ids of the messages whose body was cut by <c>message_max_chars</c>, so each can be asked
-    /// for separately and in full (SPEC §11).
+    /// for separately and in full (SPEC §11). Only the records the answer holds: one dropped
+    /// whole was not cut, it is simply absent.
     /// </summary>
-    public IReadOnlyList<string> TruncatedMessageIds { get; init; } = [];
+    public IReadOnlyList<string>? TruncatedMessageIds { get; init; }
 }

@@ -216,8 +216,8 @@ public sealed class ListRoomsFilterTests
             new Dictionary<string, string?> { ["query"] = "Андрей" });
 
         Assert.False(found.IsError);
-        Assert.True(all.RoomList.Count > found.RoomList.Count, "the query narrowed nothing");
-        Assert.Single(found.RoomList, room => room.RoomId == PopovRoom);
+        Assert.True(all.RoomList!.Count > found.RoomList!.Count, "the query narrowed nothing");
+        Assert.Single(found.RoomList!, room => room.RoomId == PopovRoom);
     }
 
     /// <summary>
@@ -237,8 +237,8 @@ public sealed class ListRoomsFilterTests
             new Dictionary<string, string?> { ["depth"] = "recent" });
 
         Assert.False(found.IsError);
-        Assert.True(all.RoomList.Count > found.RoomList.Count, "the depth filter narrowed nothing");
-        Assert.Single(found.RoomList, room => room.RoomId == PopovRoom);
+        Assert.True(all.RoomList!.Count > found.RoomList!.Count, "the depth filter narrowed nothing");
+        Assert.Single(found.RoomList!, room => room.RoomId == PopovRoom);
     }
 
     /// <summary>Same for <c>attention</c>, and in the same spelling (SPEC §4, §11).</summary>
@@ -254,10 +254,10 @@ public sealed class ListRoomsFilterTests
             new Dictionary<string, string?> { ["attention"] = "digest" });
 
         Assert.False(found.IsError);
-        Assert.True(all.RoomList.Count > found.RoomList.Count, "the attention filter narrowed nothing");
+        Assert.True(all.RoomList!.Count > found.RoomList!.Count, "the attention filter narrowed nothing");
         Assert.Equal(
             new[] { AlertsRoom, StagingRoom },
-            found.RoomList.Select(room => room.RoomId).Order(StringComparer.Ordinal));
+            found.RoomList!.Select(room => room.RoomId).Order(StringComparer.Ordinal));
     }
 
     /// <summary>And <c>limit</c>, which arrives as a number like every other count (SPEC §11).</summary>
@@ -273,8 +273,8 @@ public sealed class ListRoomsFilterTests
             new Dictionary<string, string?> { ["limit"] = "2" });
 
         Assert.False(found.IsError);
-        Assert.True(all.RoomList.Count > found.RoomList.Count, "the limit narrowed nothing");
-        Assert.Equal(2, found.RoomList.Count);
+        Assert.True(all.RoomList!.Count > found.RoomList!.Count, "the limit narrowed nothing");
+        Assert.Equal(2, found.RoomList!.Count);
     }
 
     /// <summary>

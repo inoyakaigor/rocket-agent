@@ -101,7 +101,7 @@ public sealed class RunSurfaceTests
     {
         var result = await Mcp(Recorded()).InvokeAsync("list_runs", NoArguments);
 
-        Assert.Equal(4, result.RunList.Count);
+        Assert.Equal(4, result.RunList!.Count);
     }
 
     [Fact]
@@ -113,7 +113,7 @@ public sealed class RunSurfaceTests
 
         Assert.Equal(
             ["digest-old", "digest-recent"],
-            result.RunList.Select(run => run.SubjectId).Order());
+            result.RunList!.Select(run => run.SubjectId).Order());
     }
 
     /// <summary>
@@ -127,7 +127,7 @@ public sealed class RunSurfaceTests
             "list_runs",
             new Dictionary<string, string?> { ["status"] = "waiting_user" });
 
-        Assert.Equal(["question-recent"], result.RunList.Select(run => run.SubjectId));
+        Assert.Equal(["question-recent"], result.RunList!.Select(run => run.SubjectId));
     }
 
     [Fact]
@@ -140,7 +140,7 @@ public sealed class RunSurfaceTests
             "get_run",
             new Dictionary<string, string?> { ["id"] = recorded.Id.ToString() });
 
-        Assert.Equal(recorded.Id, Assert.Single(result.RunList).Id);
+        Assert.Equal(recorded.Id, Assert.Single(result.RunList!).Id);
     }
 
     /// <summary>

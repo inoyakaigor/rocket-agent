@@ -30,7 +30,17 @@ public sealed record CachedMessage
     /// </summary>
     public bool Deleted { get; init; }
 
-    /// <summary>Server response for this message, verbatim JSON (SPEC §4).</summary>
+    /// <summary>
+    /// Server response for this message, verbatim JSON (SPEC §4). Kept because <c>mentions[]</c>
+    /// and <c>replies[]</c> have no column of their own, and read by <see cref="MentionsMe"/>
+    /// and by the attachment walk of §8.
+    ///
+    /// It never leaves the client, though. None of the eight operations of §11 needs it, and it
+    /// is the whole server response including the markdown parse tree: measured live, one day of
+    /// one room spent 42712 of the 67779 characters of the answer on this field alone — eleven
+    /// times the message text it was shipped beside. The MCP surface therefore drops it on the
+    /// way out, in the one place that serialises an answer (see <c>McpJson</c>).
+    /// </summary>
     public required string Raw { get; init; }
 
     /// <summary>

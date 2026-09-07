@@ -113,7 +113,7 @@ public static class McpStdioServer
                     IsError = true,
                     Content = [new TextContentBlock { Text = result.ErrorMessage ?? string.Empty }],
                 }
-                : new CallToolResult { StructuredContent = JsonSerializer.SerializeToElement(result) };
+                : new CallToolResult { StructuredContent = McpJson.Element(result) };
         }
 
         /// <summary>

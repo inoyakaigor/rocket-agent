@@ -57,7 +57,7 @@ public sealed class McpDeclarationHonestyTests
     {
         var result = await Surface(WorldWithOneRoom()).InvokeAsync("list_rooms", NoArguments);
 
-        Assert.Equal(RoomId, Assert.Single(result.RoomList).RoomId);
+        Assert.Equal(RoomId, Assert.Single(result.RoomList!).RoomId);
     }
 
     /// <summary>
@@ -83,7 +83,7 @@ public sealed class McpDeclarationHonestyTests
             ["before"] = RocketTime.ToIso(TestWorld.Now.AddMinutes(-90)),
         });
 
-        var acted = result.Messages.All(message => message.Ts < TestWorld.Now.AddMinutes(-90));
+        var acted = result.Messages!.All(message => message.Ts < TestWorld.Now.AddMinutes(-90));
 
         Assert.Equal(declared, acted);
     }

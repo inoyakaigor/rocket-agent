@@ -285,54 +285,104 @@ public sealed class McpSurface
     }
 
     /// <summary>
-    /// A read of one room as structures. The ceiling of <c>output_max_chars</c> is measured by
-    /// the one renderer of SPEC §11 and not by a second copy here: the MCP surface skips the
-    /// serialisation into text and reports the very same marks.
+    /// A read of one room as structures. The ceiling of SPEC §11 is measured on the JSON this
+    /// surface sends and not on the transcript the CLI prints: the two are the same records, but
+    /// a record costs about three times as much as an object as it does as two indented lines,
+    /// so the text fitting said nothing about the answer fitting. Measured live: a day of one
+    /// room fitted the transcript ceiling and left as an answer of 67779 characters, three times
+    /// output_max_chars, with the surface reporting all 58 messages shown out of 58.
     /// </summary>
     private McpToolResult Transcript(RoomTranscript transcript)
     {
-        var rendered = OutputFormat.Transcript(transcript, _settings);
+        var messages = transcript.Messages.Select(Cut).ToList();
 
-        return new McpToolResult
-        {
-            IsError = false,
+        // SPEC §11: an operation over one room carries one freshness entry.
+        RoomFreshness[] rooms =
+        [
+            new RoomFreshness
+            {
+                RoomId = transcript.RoomId,
+                AsOf = transcript.AsOf,
+                Source = transcript.Source,
+                CoverageFrom = transcript.CoverageFrom,
+                CoverageTo = transcript.CoverageTo,
+            },
+        ];
 
-            // Whole records are dropped from the old end, exactly as they are in the text.
-            Messages = transcript.Messages
-                .Skip(transcript.Messages.Count - rendered.ShownMessages)
-                .Select(Cut)
-                .ToList(),
-
-            // SPEC §11: an operation over one room carries one freshness entry.
-            Rooms =
-            [
-                new RoomFreshness
-                {
-                    RoomId = transcript.RoomId,
-                    AsOf = transcript.AsOf,
-                    Source = transcript.Source,
-                    CoverageFrom = transcript.CoverageFrom,
-                    CoverageTo = transcript.CoverageTo,
-                },
-            ],
-            ShownMessages = rendered.ShownMessages,
-            TotalMessages = rendered.TotalMessages,
-            TruncatedMessageIds = rendered.TruncatedMessageIds,
-        };
+        // Oldest first out of the core, so the old edge SPEC §11 drops from is the head.
+        return Bounded(
+            messages.Count,
+            shown => Answer(messages.TakeLast(shown).ToList(), rooms, messages.Count));
     }
 
-    private McpToolResult Search(SearchResult search) => new()
+    private McpToolResult Search(SearchResult search)
     {
-        IsError = false,
-        Messages = search.Messages.Select(Cut).ToList(),
+        var messages = search.Messages.Select(Cut).ToList();
 
-        // SPEC §11: a search walks many rooms, and one as_of for such an answer would lie about
-        // the stalest of them — so the per-room entries of the core travel out as they are.
-        Rooms = search.Rooms,
-        ShownMessages = search.Messages.Count,
-        TotalMessages = search.Messages.Count,
-        TruncatedMessageIds = CutIds(search.Messages),
-    };
+        // Newest first out of the store — `ORDER BY ts DESC` (SPEC §4) — so here the old edge is
+        // the tail. SPEC §11: a search walks many rooms, and one as_of for such an answer would
+        // lie about the stalest of them, so the per-room entries of the core travel out as they
+        // are even when the ceiling took the last message of a room with them: they say the
+        // search reached that room, which stays true.
+        return Bounded(
+            messages.Count,
+            shown => Answer(messages.Take(shown).ToList(), search.Rooms, messages.Count));
+    }
+
+    /// <summary>
+    /// One answer over messages, with the marks SPEC §11 requires of it: how many records it
+    /// holds out of how many the operation found, and which of those bodies were cut.
+    /// </summary>
+    private McpToolResult Answer(
+        IReadOnlyList<CachedMessage> shown,
+        IReadOnlyList<RoomFreshness> rooms,
+        int total) => new()
+        {
+            IsError = false,
+            Messages = shown,
+            Rooms = rooms,
+            ShownMessages = shown.Count,
+            TotalMessages = total,
+            TruncatedMessageIds = CutIds(shown),
+        };
+
+    /// <summary>
+    /// The widest answer that fits <c>output_max_chars</c>. Whole records off the old edge and
+    /// the count says how many are shown out of how many — the rule the transcript already
+    /// follows (SPEC §11), and not a second one for this surface.
+    /// </summary>
+    private McpToolResult Bounded(int total, Func<int, McpToolResult> answer)
+    {
+        var whole = answer(total);
+
+        if (McpJson.Length(whole) <= _settings.OutputMaxChars)
+        {
+            return whole;
+        }
+
+        // Halved rather than stepped down a record at a time: the length only grows with the
+        // records kept, and here every trial costs a whole serialisation rather than a lookup in
+        // an array of lengths. A range read with no limit spans as much as a month of a busy
+        // room, and stepping would serialise the answer once per dropped record.
+        var fits = 0;
+        var over = total;
+
+        while (over - fits > 1)
+        {
+            var shown = fits + ((over - fits) / 2);
+
+            if (McpJson.Length(answer(shown)) <= _settings.OutputMaxChars)
+            {
+                fits = shown;
+            }
+            else
+            {
+                over = shown;
+            }
+        }
+
+        return answer(fits);
+    }
 
     private McpToolResult Resolved(ResolvedMessage resolved)
     {
@@ -350,18 +400,11 @@ public sealed class McpSurface
             Raw = string.Empty,
         };
 
-        return new McpToolResult
-        {
-            IsError = false,
-            Messages = [Cut(message)],
-
-            // SPEC §11: the freshness of the room the text came from, which for an answer out of
-            // a quote is deliberately not the room the link points at.
-            Rooms = [resolved.Freshness],
-            ShownMessages = 1,
-            TotalMessages = 1,
-            TruncatedMessageIds = CutIds([message]),
-        };
+        // SPEC §11: the freshness of the room the text came from, which for an answer out of a
+        // quote is deliberately not the room the link points at. No ceiling: one message whose
+        // body is already cut to message_max_chars cannot overrun the answer, and cutting the
+        // one record the operation exists to fetch would leave nothing to answer with.
+        return Answer([Cut(message)], [resolved.Freshness], total: 1);
     }
 
     /// <summary>

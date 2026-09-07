@@ -211,7 +211,7 @@ public sealed class McpSurfaceTests
             "get_history",
             new Dictionary<string, string?> { ["room"] = RoomId, ["limit"] = "50" });
 
-        Assert.Equal(world.Rooms.Find(RoomId)!.CheckedAt, Assert.Single(result.Rooms).AsOf);
+        Assert.Equal(world.Rooms.Find(RoomId)!.CheckedAt, Assert.Single(result.Rooms!).AsOf);
     }
 
     /// <summary>
@@ -227,7 +227,7 @@ public sealed class McpSurfaceTests
             "get_history",
             new Dictionary<string, string?> { ["room"] = RoomId, ["limit"] = "50" });
 
-        Assert.Contains("msg-second", result.TruncatedMessageIds);
+        Assert.Contains("msg-second", result.TruncatedMessageIds!);
     }
 
     /// <summary>

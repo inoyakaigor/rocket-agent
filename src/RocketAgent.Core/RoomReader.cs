@@ -37,7 +37,7 @@ public sealed class RoomReader
         int limit,
         CancellationToken cancellationToken = default)
     {
-        var room = _rooms.Find(roomId);
+        var room = RoomLookup.Find(_rooms, roomId);
         if (room is null)
         {
             // SPEC §6: the set of rooms is decided by rooms.get, which the reader may not call,
@@ -46,16 +46,10 @@ public sealed class RoomReader
             throw new UnknownRoomException(roomId);
         }
 
-        var source = TranscriptSource.Cache;
-
-        // SPEC §6: an ignored room is not caught up here either — the ban is policy, not a
-        // watcher detail, otherwise one question from the agent would walk around it.
-        if (room.Attention != RoomAttention.Ignore && !IsFresh(room))
-        {
-            await _tail.SyncRoomAsync(roomId, cancellationToken);
-            room = _rooms.Find(roomId)!;
-            source = TranscriptSource.Server;
-        }
+        roomId = room.Id;
+        var source = await CatchUpAsync(room, cancellationToken)
+            ? TranscriptSource.Server
+            : TranscriptSource.Cache;
 
         var cached = _messages.ForRoom(roomId);
 
@@ -75,6 +69,27 @@ public sealed class RoomReader
             CoverageFrom = room.SyncedFrom,
             CoverageTo = cached.Count == 0 ? null : cached[^1].Ts,
         };
+    }
+
+    /// <summary>
+    /// Brings the room's tail up to date if it is stale, and says whether it went to the server.
+    ///
+    /// Public because the range read of SPEC §11 needs the same decision: "today" is a closed
+    /// range whose upper bound is now, and answering it out of a stale cache returns an empty
+    /// transcript while the messages sit on the server. One implementation, so the freshness
+    /// window of §6 cannot drift between the two readings.
+    /// </summary>
+    public async Task<bool> CatchUpAsync(Room room, CancellationToken cancellationToken = default)
+    {
+        // SPEC §6: an ignored room is not caught up — the ban is policy, not a watcher detail,
+        // otherwise one question from the agent would walk around it.
+        if (room.Attention == RoomAttention.Ignore || IsFresh(room))
+        {
+            return false;
+        }
+
+        await _tail.SyncRoomAsync(room.Id, cancellationToken);
+        return true;
     }
 
     /// <summary>

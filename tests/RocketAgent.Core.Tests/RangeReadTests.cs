@@ -3,80 +3,98 @@ using RocketAgent.Core.Tests.Fakes;
 namespace RocketAgent.Core.Tests;
 
 /// <summary>
-/// SPEC §11 — <c>get_history(room, limit, from, to)</c> reads a range, and a range lives in the
-/// cache: the tail is the only thing the server is ever asked for (SPEC §6). The bounds of
-/// coverage travel with such an answer without exception, otherwise "nobody wrote in that
-/// range" is indistinguishable from "we never downloaded it".
+/// SPEC §6, §11 — reading a period, as an agent actually asks for one.
+///
+/// All three of these came out of one live session: the user asked an agent in Claude Desktop
+/// what had been written in a chat today, with the watcher not running. The agent found the room
+/// by name, was refused, retried with the id, and got a successful answer holding no messages at
+/// all — while the messages sat on the server. Nothing in that answer said so.
 /// </summary>
 public sealed class RangeReadTests
 {
     private const string RoomId = "room-crm-frontend";
 
-    private static readonly DateTimeOffset From = TestWorld.Now.AddDays(-10);
-
-    private static readonly DateTimeOffset To = TestWorld.Now.AddDays(-5);
+    private static readonly DateTimeOffset DayStart = new(2026, 8, 15, 0, 0, 0, TimeSpan.Zero);
 
     /// <summary>
-    /// The room is stale on purpose: even then a range read stays inside the cache, because
-    /// catching up the tail could not add anything to a window that closed days ago.
+    /// A range that reaches past what the cache holds catches the tail up first.
+    ///
+    /// The old rule answered every closed range out of the cache, on the reasoning that a range
+    /// which ended days ago cannot gain anything from the tail. True — but "today" is a closed
+    /// range too, and its upper bound is now. With the watcher off, asking for today returned an
+    /// empty transcript, which reads as "nobody wrote", and the whole point of the read path of
+    /// §6 is that the reader catches up for itself.
     /// </summary>
     [Fact]
-    public async Task RangeReadOfAStaleRoomStillMakesNoRequests()
-    {
-        var world = RoomWithMessagesAroundTheRange();
-
-        await world.Operations.GetRangeAsync(RoomId, From, To, limit: 50);
-
-        Assert.Empty(world.Handler.Requests);
-    }
-
-    [Fact]
-    public async Task RangeReadLeavesOutMessagesOutsideTheRange()
-    {
-        var world = RoomWithMessagesAroundTheRange();
-
-        var transcript = await world.Operations.GetRangeAsync(RoomId, From, To, limit: 50);
-
-        Assert.Equal(new[] { "m-inside" }, transcript.Messages.Select(m => m.Id).ToArray());
-    }
-
-    [Fact]
-    public async Task RangeAnswerCarriesTheLowerBoundOfCoverage()
-    {
-        var world = RoomWithMessagesAroundTheRange();
-
-        var transcript = await world.Operations.GetRangeAsync(RoomId, From, To, limit: 50);
-
-        Assert.Equal(TestWorld.Now.AddDays(-30), transcript.CoverageFrom);
-    }
-
-    /// <summary>
-    /// The upper bound is the room's <c>MAX(ts)</c> and not the end of the requested range: an
-    /// empty range inside covered history has to be readable as "nothing was written"
-    /// (SPEC §4, §11).
-    /// </summary>
-    [Fact]
-    public async Task RangeAnswerCarriesTheUpperBoundOfCoverageOfTheWholeRoom()
-    {
-        var world = RoomWithMessagesAroundTheRange();
-
-        var transcript = await world.Operations.GetRangeAsync(RoomId, From, To, limit: 50);
-
-        Assert.Equal(TestWorld.Now.AddDays(-1), transcript.CoverageTo);
-    }
-
-    private static TestWorld RoomWithMessagesAroundTheRange()
+    public async Task ARangeReachingPastTheCacheCatchesTheTailUp()
     {
         var world = new TestWorld();
-        world.AddRoom(
+        world.AddRoom(RoomId, checkedAt: TestWorld.Now.AddHours(-2));
+        world.Fake.Updated = ServerJson.SyncPage(
+            updated: [ServerJson.Message("msg-new", RoomId, TestWorld.Now.AddMinutes(-5))]);
+
+        var transcript = await world.Operations.GetRangeAsync(
             RoomId,
-            syncedFrom: TestWorld.Now.AddDays(-30),
-            checkedAt: TestWorld.Now.AddHours(-1));
+            TestWorld.Now.AddDays(-1),
+            TestWorld.Now,
+            limit: 50);
 
-        world.Messages.Upsert(CacheRows.Message("m-before", roomId: RoomId, ts: From.AddDays(-1)));
-        world.Messages.Upsert(CacheRows.Message("m-inside", roomId: RoomId, ts: From.AddDays(1)));
-        world.Messages.Upsert(CacheRows.Message("m-after", roomId: RoomId, ts: TestWorld.Now.AddDays(-1)));
-
-        return world;
+        Assert.Single(transcript.Messages, message => message.Id == "msg-new");
+        Assert.Equal(TranscriptSource.Server, transcript.Source);
     }
+
+    /// <summary>
+    /// And a range wholly inside what the cache covers still asks the server for nothing. This
+    /// is the half of the old rule that was right, and losing it would put a request behind
+    /// every question about last week.
+    ///
+    /// Note what "inside" means: the upper bound has to be older than the newest cached message.
+    /// A range ending at midnight tonight is not inside the cache — the first version of this
+    /// test asked for one and was right to fail.
+    /// </summary>
+    [Fact]
+    public async Task ARangeInsideTheCacheAsksTheServerForNothing()
+    {
+        var world = new TestWorld();
+        world.AddRoom(RoomId, checkedAt: TestWorld.Now.AddHours(-2));
+        await world.CacheAsync(ServerJson.Message("msg-old", RoomId, DayStart.AddHours(9)));
+        await world.CacheAsync(ServerJson.Message("msg-late", RoomId, TestWorld.Now.AddMinutes(-1)));
+
+        var before = world.Handler.Requests.Count;
+        var transcript = await world.Operations.GetRangeAsync(
+            RoomId,
+            DayStart,
+            DayStart.AddHours(12),
+            limit: 50);
+
+        Assert.Equal(before, world.Handler.Requests.Count);
+        Assert.Equal(TranscriptSource.Cache, transcript.Source);
+        Assert.Single(transcript.Messages, message => message.Id == "msg-old");
+    }
+
+    /// <summary>
+    /// A room named the way the human sees it is found. The agent had the name from list_rooms,
+    /// passed it, and was told the room is unknown — which reads as "no such chat" rather than
+    /// "wrong identifier". SPEC §4 says a room answers to both its names, and reading is not a
+    /// place that rule stops applying.
+    /// </summary>
+    [Fact]
+    public async Task AReadFindsTheRoomByTheNameTheHumanSees()
+    {
+        var world = new TestWorld();
+        var room = world.AddRoom(RoomId, checkedAt: TestWorld.Now);
+        world.Rooms.Save(room with { Name = "r.dementev", Fname = "Dementev Roman" });
+
+        var byName = await world.Operations.GetHistoryAsync("r.dementev", limit: 5);
+        var byFname = await world.Operations.GetHistoryAsync("Dementev Roman", limit: 5);
+
+        Assert.Equal(RoomId, byName.RoomId);
+        Assert.Equal(RoomId, byFname.RoomId);
+    }
+
+    /// <summary>A name nobody answers to is still a refusal, and still names what was asked for.</summary>
+    [Fact]
+    public async Task AnUnknownNameIsStillRefused() =>
+        await Assert.ThrowsAsync<UnknownRoomException>(
+            () => new TestWorld().Operations.GetHistoryAsync("no-such-room", limit: 5));
 }

@@ -208,37 +208,54 @@ public sealed class ReadOperations
     /// answer still carries the coverage bounds, otherwise "nobody wrote in that range" would be
     /// indistinguishable from "we never downloaded it" (SPEC §11).
     /// </summary>
-    public Task<RoomTranscript> GetRangeAsync(
+    public async Task<RoomTranscript> GetRangeAsync(
         string roomId,
         DateTimeOffset from,
         DateTimeOffset to,
         int limit,
         CancellationToken cancellationToken = default)
     {
-        var room = _rooms.Find(roomId) ?? throw new UnknownRoomException(roomId);
+        var room = RoomLookup.Find(_rooms, roomId) ?? throw new UnknownRoomException(roomId);
+        roomId = room.Id;
 
-        // SPEC §6: only the tail is ever fetched, so a closed window is answered from the cache
-        // even when the room is stale — catching the tail up could add nothing to a range that
-        // ended days ago, and the coverage bounds below say what the cache does not hold.
+        // SPEC §6: only the tail is ever fetched, so a range that ends inside what the cache
+        // already holds is answered without a request — that half of the rule is right and
+        // keeps a question about last week free.
+        //
+        // But "today" is a closed range too, and its upper bound is now. Answering that one out
+        // of a stale cache returned an empty transcript while the messages sat on the server,
+        // which is what the first live session ran into. So a range reaching past the newest
+        // cached message catches the tail up first, through the same implementation the tail
+        // read uses.
+        var covered = _messages.MaxTs(roomId);
+        var source = covered is null || to > covered
+            ? await _reader.CatchUpAsync(room, cancellationToken)
+                ? TranscriptSource.Server
+                : TranscriptSource.Cache
+            : TranscriptSource.Cache;
+
         var inRange = _messages.ForRoom(roomId)
             .Where(message => message.Ts >= from && message.Ts <= to)
             .ToList();
 
-        return Task.FromResult(new RoomTranscript
+        // Re-read: the catch-up above moved checked_at and may have moved synced_from.
+        room = _rooms.Find(roomId)!;
+
+        return new RoomTranscript
         {
             RoomId = roomId,
             RoomName = room.Fname ?? room.Name,
             Kind = room.Kind,
             Messages = inRange.TakeLast(limit).ToList(),
             AsOf = room.CheckedAt,
-            Source = TranscriptSource.Cache,
+            Source = source,
             CoverageFrom = room.SyncedFrom,
 
             // SPEC §4, §11: the upper bound is the room's MAX(ts) and not the end of the
             // requested range, so an empty range inside covered history reads as "nothing was
             // written" rather than as "not downloaded".
             CoverageTo = _messages.MaxTs(roomId),
-        });
+        };
     }
 
     /// <summary>

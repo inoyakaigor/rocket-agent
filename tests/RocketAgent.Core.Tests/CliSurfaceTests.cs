@@ -105,7 +105,7 @@ public sealed class CliSurfaceTests
     [Fact]
     public async Task MissingRequiredArgumentExitsWithNonZeroCodeInsteadOfThrowing()
     {
-        var result = await Cli(WorldWithOneRoom()).RunAsync(["get_history", "--room", RoomId]);
+        var result = await Cli(WorldWithOneRoom()).RunAsync(["get_thread"]);
 
         Assert.NotEqual(0, result.ExitCode);
     }
@@ -117,9 +117,9 @@ public sealed class CliSurfaceTests
     [Fact]
     public async Task MissingRequiredArgumentNamesTheArgumentItIsMissing()
     {
-        var result = await Cli(WorldWithOneRoom()).RunAsync(["get_history", "--room", RoomId]);
+        var result = await Cli(WorldWithOneRoom()).RunAsync(["get_thread"]);
 
-        Assert.Contains("limit", result.Stderr, StringComparison.Ordinal);
+        Assert.Contains("tmid", result.Stderr, StringComparison.Ordinal);
     }
 
     /// <summary>

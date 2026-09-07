@@ -80,7 +80,11 @@ public sealed class McpSurface
             Arguments =
             [
                 Argument("room", "Идентификатор комнаты, как его отдаёт list_rooms.", required: true),
-                Argument("limit", "Сколько последних сообщений вернуть.", required: true),
+                Argument(
+                    "limit",
+                    "Сколько последних сообщений вернуть. Для диапазона (from/to) не "
+                    + "нужен: там границы задают выборку, а объём режет output_max_chars.",
+                    required: false),
 
                 // SPEC §11, «объявленное обязано работать»: the table also lists before?, but
                 // the core narrows a read by from/to alone — an argument declared here and
@@ -256,7 +260,11 @@ public sealed class McpSurface
         CancellationToken cancellationToken)
     {
         var room = Required(arguments, "room");
-        var limit = Count(arguments, "limit");
+        // SPEC §11: optional. For a range the bounds are the selection and a required ceiling
+        // is a second one nobody asked for — an agent that omitted it got a validation error
+        // instead of an answer, which is what happened in the first live session. Absent means
+        // "as much as fits", and output_max_chars says how much that was.
+        var limit = Cap(arguments, "limit") ?? int.MaxValue;
 
         return Optional(arguments, "from") is { } from && Optional(arguments, "to") is { } to
             ? _operations.GetRangeAsync(

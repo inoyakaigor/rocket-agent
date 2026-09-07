@@ -196,7 +196,11 @@ public sealed class CliSurface
         CancellationToken cancellationToken)
     {
         var room = Required(arguments, "room");
-        var limit = Count(arguments, "limit");
+        // SPEC §11: optional. For a range the bounds are the selection and a required ceiling
+        // is a second one nobody asked for — an agent that omitted it got a validation error
+        // instead of an answer, which is what happened in the first live session. Absent means
+        // "as much as fits", and output_max_chars says how much that was.
+        var limit = Cap(arguments, "limit") ?? int.MaxValue;
 
         return Optional(arguments, "from") is { } from && Optional(arguments, "to") is { } to
             ? _operations.GetRangeAsync(

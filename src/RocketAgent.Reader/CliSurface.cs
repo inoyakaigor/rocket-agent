@@ -85,6 +85,14 @@ public sealed class CliSurface
             // code and a line on stderr, and a stack trace escaping the process is neither.
             return Refusal(refusal.Message);
         }
+        catch (RocketRequestFailed refused)
+        {
+            // SPEC §5, §11: the server refusing is an outcome, not a crash. A read catches the
+            // room's tail up (§6), so this reaches every operation that touches a stale room —
+            // and the status is the message: 401 means reissue the token, 429 means wait. A
+            // stack trace escaping the process says neither.
+            return Refusal(refused.Message);
+        }
     }
 
     private static CliResult Refusal(string message) =>

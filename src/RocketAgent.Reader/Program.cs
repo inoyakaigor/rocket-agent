@@ -57,6 +57,13 @@ public static class Program
             Console.Error.WriteLine(unavailable.Message);
             return 1;
         }
+        catch (RocketRequestFailed refused)
+        {
+            // The last net: SPEC §11 wants a readable line and a non-zero code, and the surfaces
+            // above cannot catch what happens while they are being assembled.
+            Console.Error.WriteLine(refused.Message);
+            return 1;
+        }
     }
 
     /// <summary>

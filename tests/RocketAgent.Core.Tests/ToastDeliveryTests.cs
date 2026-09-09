@@ -206,7 +206,7 @@ public sealed class ToastDeliveryTests
 
     /// <summary>The queue of SPEC §2 over the tool of the given system.</summary>
     private static NotificationQueue Queue(HostPlatform platform, RecordingLauncher launcher, CollectingLog log) =>
-        new(WatcherPlatform.ToastDisplay(platform, launcher, Pictures), log);
+        new(WatcherPlatform.ToastDisplay(platform, launcher, Pictures), log, TestWorld.NoAvatars(log));
 
     /// <summary>Posts one toast and lets the host show it, exactly as the loop would.</summary>
     private static async Task ShownAsync(

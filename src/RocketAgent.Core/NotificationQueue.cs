@@ -19,10 +19,17 @@ public sealed class NotificationQueue : INotifier
     private readonly IToastDisplay _display;
     private readonly ILogSink _log;
 
-    public NotificationQueue(IToastDisplay display, ILogSink log)
+    /// <summary>
+    /// Fetching the face is a request, and requests do not belong in the tick (SPEC §9). It
+    /// happens here, in the drain, for the same reason showing does.
+    /// </summary>
+    private readonly AvatarSync _avatars;
+
+    public NotificationQueue(IToastDisplay display, ILogSink log, AvatarSync avatars)
     {
         _display = display;
         _log = log;
+        _avatars = avatars;
     }
 
     /// <summary>
@@ -45,7 +52,7 @@ public sealed class NotificationQueue : INotifier
         {
             try
             {
-                await _display.ShowAsync(notification, cancellationToken);
+                await _display.ShowAsync(await WithPicture(notification, cancellationToken), cancellationToken);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -62,4 +69,16 @@ public sealed class NotificationQueue : INotifier
             }
         }
     }
+
+    /// <summary>
+    /// The same toast with the face of whoever it is about, when there is one to be had. A
+    /// refused avatar comes back null and the display falls back to the product icon: SPEC §2
+    /// makes a missing toast the thing to avoid, and a picture is decoration.
+    /// </summary>
+    private async Task<Notification> WithPicture(
+        Notification notification,
+        CancellationToken cancellationToken) =>
+        notification.Avatar is { } key
+            ? notification with { Picture = await _avatars.PathAsync(key, cancellationToken) }
+            : notification;
 }

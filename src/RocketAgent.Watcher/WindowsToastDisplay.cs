@@ -53,7 +53,7 @@ public sealed class WindowsToastDisplay : IToastDisplay
         // Start-Menu shortcut that `install` stamped (SPEC §2, ScheduledTaskAutostart), which is
         // exactly why the shortcut is not decoration.
         new ToastContentBuilder()
-            .AddAppLogoOverride(new Uri(Pictures.For(notification.Kind)))
+            .AddAppLogoOverride(new Uri(Pictures.For(notification)))
             .AddText(notification.Title)
             .AddText(notification.Room)
             .AddText(notification.Text)

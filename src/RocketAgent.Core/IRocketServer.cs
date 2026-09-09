@@ -88,4 +88,14 @@ public interface IRocketServer
         string fileId,
         string fileName,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// <c>GET /avatar/&lt;key&gt;</c> — the picture of a person (<c>&lt;username&gt;</c>) or of a
+    /// room (<c>room/&lt;rid&gt;</c>), with the content type the server chose (SPEC §2, §5).
+    /// Bytes and not a stream: an avatar is tens of kilobytes and is written in one go, unlike an
+    /// attachment of unknown size.
+    /// </summary>
+    Task<(byte[] Bytes, string? ContentType)> DownloadAvatarAsync(
+        string key,
+        CancellationToken cancellationToken = default);
 }

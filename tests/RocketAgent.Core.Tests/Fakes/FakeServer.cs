@@ -49,13 +49,23 @@ internal sealed class FakeServer
     public Func<string, string> FileContent { get; set; } = fileId => $"содержимое {fileId}";
 
     /// <summary>
+    /// What <c>/avatar/…</c> answers with. Measured live: the same workspace serves png for one
+    /// person and jpeg for another, so the type is settable and the extension on disk follows it.
+    /// </summary>
+    public string AvatarContentType { get; set; } = "image/png";
+
+    /// <summary>
     /// Unsuccessful answers and transport failures, consulted before the canned bodies above.
     /// Returning <c>null</c> means "this request goes through as usual".
     /// </summary>
     public Func<RecordedRequest, FakeReply?> Failure { get; set; } = _ => null;
 
     /// <summary>The single entry point the handler uses: a failure if one matches, else the body.</summary>
-    public FakeReply Reply(RecordedRequest request) => Failure(request) ?? FakeReply.Ok(Respond(request));
+    public FakeReply Reply(RecordedRequest request) =>
+        Failure(request)
+        ?? (request.Path.StartsWith(RocketEndpoints.AvatarPrefix, StringComparison.Ordinal)
+            ? FakeReply.Ok(Respond(request)) with { ContentType = AvatarContentType }
+            : FakeReply.Ok(Respond(request)));
 
     /// <summary>Fails every request that names this room, and leaves the other rooms alone.</summary>
     public void FailRoom(string roomId, FakeReply reply) =>
@@ -86,6 +96,11 @@ internal sealed class FakeServer
         if (request.Path == RocketEndpoints.SyncMessages)
         {
             return request.Query("type") == "DELETED" ? Deleted : Updated;
+        }
+
+        if (request.Path.StartsWith(RocketEndpoints.AvatarPrefix, StringComparison.Ordinal))
+        {
+            return "картинка " + request.Path;
         }
 
         if (request.Path.StartsWith(RocketEndpoints.FileUploadPrefix, StringComparison.Ordinal))

@@ -17,6 +17,8 @@ public static class CachePaths
 
     public const string FilesFolder = "files";
 
+    public const string AvatarsFolder = "avatars";
+
     public const string LogsFolder = "logs";
 
     public const string DatabaseFileName = "rocket.db";
@@ -66,6 +68,17 @@ public static class CachePaths
     /// <summary><c>…\logs\watcher.log</c> (SPEC §2).</summary>
     public static string LogFile(string appDataRoot) =>
         Path.Combine(ProductRoot(appDataRoot), LogsFolder, LogFileName);
+
+    /// <summary>The pictures of SPEC §2, beside the attachments and under the same cache root.</summary>
+    public static string AvatarFolder(string appDataRoot) =>
+        Path.Combine(ProductRoot(appDataRoot), CacheFolder, AvatarsFolder);
+
+    /// <summary>
+    /// One picture. Flat, unlike an attachment: the key is already unique per person and per
+    /// room, and the extension follows the content type the server sent rather than a guess.
+    /// </summary>
+    public static string AvatarFile(string appDataRoot, string stem, string extension) =>
+        Path.Combine(AvatarFolder(appDataRoot), stem + extension);
 
     /// <summary>
     /// <c>…\cache\files\&lt;file_id&gt;\&lt;original name&gt;</c>. The id is a subfolder so two

@@ -37,7 +37,7 @@ internal sealed class RecordingHandler : HttpMessageHandler
         var response = new HttpResponseMessage(reply.Status)
         {
             RequestMessage = request,
-            Content = new StringContent(reply.Body, Encoding.UTF8, "application/json"),
+            Content = new StringContent(reply.Body, Encoding.UTF8, reply.ContentType),
         };
 
         foreach (var (name, value) in reply.Headers)

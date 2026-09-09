@@ -528,6 +528,7 @@ Allowlist эндпоинтов — и ничего кроме:
 | `GET /api/v1/groups.history` | история приватной группы — только ходьба назад |
 | `GET /api/v1/chat.getMessage?msgId=` | одно сообщение по ссылке |
 | `GET <url вложения>` | скачивание файла |
+| `GET /avatar/<username>`, `GET /avatar/room/<rid>` | картинка человека или комнаты для тоста, §2 |
 
 **`count = 200` — константа, а не настройка.** Ни у `*.history`, ни у
 `chat.syncMessages` размер страницы в `settings.ini` не выносится. Он проверен

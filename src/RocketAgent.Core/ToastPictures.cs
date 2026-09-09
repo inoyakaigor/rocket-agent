@@ -25,6 +25,15 @@ public sealed record ToastPictures
     /// and the title answers "what happened" (<see cref="Notification.Title"/>), and a picture
     /// per ending would leave the reader decoding both at once.
     /// </summary>
+    /// <summary>
+    /// The picture for one toast: the face of whoever wrote it when there is one, else the
+    /// fallback for its kind. One place again, because "avatar if we got it" is the same rule on
+    /// all three systems (SPEC §2).
+    /// </summary>
+    public string For(Notification notification) =>
+        notification.Picture ?? For(notification.Kind);
+
+    /// <inheritdoc cref="For(Notification)"/>
     public string For(NotificationKind kind) => kind switch
     {
         NotificationKind.Message => IconPath,

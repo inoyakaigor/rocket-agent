@@ -188,6 +188,36 @@ public sealed class RocketServerClient : IRocketServer
     }
 
     /// <inheritdoc />
+    /// <inheritdoc />
+    public async Task<(byte[] Bytes, string? ContentType)> DownloadAvatarAsync(
+        string key,
+        CancellationToken cancellationToken = default)
+    {
+        // Each segment escaped as data, so the slash of a room key adds a segment on purpose and
+        // a username can never add one by accident.
+        var path = RocketEndpoints.AvatarPrefix
+            + string.Join("/", key.Split('/').Select(Uri.EscapeDataString));
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(_credentials.BaseUrl, path));
+        request.Headers.Add("X-Auth-Token", _credentials.Token);
+        request.Headers.Add("X-User-Id", _credentials.UserId);
+        request.Headers.Add("User-Agent", UserAgent);
+
+        using var response = await _http.SendAsync(request, cancellationToken);
+        LogRequest(path, roomId: null, (int)response.StatusCode, records: 1);
+
+        if (!response.IsSuccessStatusCode)
+        {
+            // Measured: an unknown username answers 500, not 404 — so this is the ordinary path
+            // for a deleted account and not an exceptional one (SPEC §5).
+            throw new RocketRequestFailed((int)response.StatusCode);
+        }
+
+        return (
+            await response.Content.ReadAsByteArrayAsync(cancellationToken),
+            response.Content.Headers.ContentType?.MediaType);
+    }
+
     public async Task<Stream> DownloadFileAsync(
         string fileId,
         string fileName,

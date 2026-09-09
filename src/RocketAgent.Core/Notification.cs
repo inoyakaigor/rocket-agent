@@ -28,6 +28,24 @@ public sealed record Notification
     public required string Text { get; init; }
 
     /// <summary>
+    /// Which picture to ask the server for (SPEC §2, §5): a username for a direct chat, or
+    /// <c>room/&lt;rid&gt;</c> for anything else. <c>null</c> when the toast is the agent's — the
+    /// mascot answers "who is writing" there, and an avatar would say a colleague wrote it.
+    ///
+    /// A key and not a path, because resolving it costs a request: the tick posts and moves on
+    /// (SPEC §9), and the fetch belongs to the drain that shows the toast.
+    /// </summary>
+    public string? Avatar { get; init; }
+
+    /// <summary>
+    /// The picture on disk, filled by <see cref="NotificationQueue.DrainAsync"/> once it has
+    /// fetched what <see cref="Avatar"/> asks for. <c>null</c> leaves the display on the product
+    /// icon or the mascot, which is what an agent's toast and a face that would not load both
+    /// come to.
+    /// </summary>
+    public string? Picture { get; init; }
+
+    /// <summary>
     /// The first line of the toast (SPEC §2). Derived here and not composed by the three system
     /// tools: the same event phrased three ways is three products, and Windows without a title
     /// of its own fills that line with the name of the executable — which the reader knows
@@ -52,6 +70,14 @@ public sealed record Notification
     /// </summary>
     public static Notification About(Room room, string? gist, NotificationKind kind) => new()
     {
+        // SPEC §4: in a direct chat the room's name is the counterpart's login, which is exactly
+        // what /avatar/<username> wants. Everywhere else the room has a picture of its own.
+        Avatar = kind is not NotificationKind.Message
+            ? null
+            : room.Kind == RoomKind.Direct
+                ? room.Name
+                : $"room/{room.Id}",
+
         Kind = kind,
 
         // SPEC §4: fname is the only name the client shows, so it is the one the reader

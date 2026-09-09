@@ -170,7 +170,8 @@ public static class Program
         // the three it got — and the queue is what makes the showing happen outside the tick.
         var toasts = new NotificationQueue(
             WatcherPlatform.ToastDisplay(HostSystem.Current, new ProcessCommandLauncher(log), pictures),
-            log);
+            log,
+            new AvatarSync(server, clock, log, root));
 
         var agents = new AgentPipeline(
             cache.Runs,

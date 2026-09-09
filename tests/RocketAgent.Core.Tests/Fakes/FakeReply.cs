@@ -13,6 +13,12 @@ internal sealed record FakeReply
 
     public string Body { get; init; } = string.Empty;
 
+    /// <summary>
+    /// What the answer says it is. JSON for everything the API returns; an avatar answers png or
+    /// jpeg, and the extension it lands under on disk follows this and not a guess (SPEC §2).
+    /// </summary>
+    public string ContentType { get; init; } = "application/json";
+
     public IReadOnlyList<(string Name, string Value)> Headers { get; init; } = [];
 
     /// <summary>

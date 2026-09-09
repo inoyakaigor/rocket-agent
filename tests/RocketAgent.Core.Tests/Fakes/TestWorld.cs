@@ -62,6 +62,7 @@ internal sealed class TestWorld
     private MyTeams? _teams;
     private MentionsMe? _mentions;
     private FileSync? _fileSync;
+    private AvatarSync? _avatars;
     private AgentPipeline? _agents;
 
     public TestWorld(WatcherSettings? settings = null, AgentSettings? agent = null)
@@ -118,6 +119,26 @@ internal sealed class TestWorld
     /// </summary>
     public FileSync FileSync =>
         _fileSync ??= new FileSync(Server, Files, Clock, DataRoot);
+
+    /// <summary>
+    /// The pictures of SPEC §2. Cached like the services above: whether a face is already on
+    /// disk is a fact the second toast has to see, so both must hold one instance.
+    /// </summary>
+    /// <summary>
+    /// An <see cref="AvatarSync"/> over the fake network, for a test that needs the queue but is
+    /// not about faces. Its own temporary root, so nothing it writes outlives the test.
+    /// </summary>
+    public static AvatarSync NoAvatars(CollectingLog log) =>
+        new(
+            new RocketServerClient(
+                new HttpClient(new RecordingHandler(_ => FakeReply.NetworkFailure())) { BaseAddress = BaseUrl },
+                new ServerCredentials { BaseUrl = BaseUrl, UserId = MyUserId, Token = Token },
+                log),
+            new FixedClock(Now),
+            log,
+            Path.Combine(Path.GetTempPath(), "rocket-agent-tests", Guid.NewGuid().ToString("n")));
+
+    public AvatarSync Avatars => _avatars ??= new AvatarSync(Server, Clock, Log, DataRoot);
 
     public TailSync Tail =>
         _tail ??= new TailSync(Server, Rooms, Messages, Clock, Settings, Log, Mentions, FileSync);
@@ -254,6 +275,12 @@ internal sealed class TestWorld
             .Where(r => r.Path is RocketEndpoints.ChannelsHistory
                 or RocketEndpoints.GroupsHistory
                 or RocketEndpoints.ImHistory)
+            .ToList();
+
+    /// <summary>Every recorded request that went for a picture (SPEC §2, §5).</summary>
+    public IReadOnlyList<RecordedRequest> AvatarRequests() =>
+        Handler.Requests
+            .Where(r => r.Path.StartsWith(RocketEndpoints.AvatarPrefix, StringComparison.Ordinal))
             .ToList();
 
     /// <summary>Every recorded request that went for an attachment (SPEC §8, §12.6).</summary>

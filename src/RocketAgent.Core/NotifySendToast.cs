@@ -42,7 +42,7 @@ public sealed class NotifySendToast : IToastCommand
         Arguments =
         [
             "-i",
-            _pictures.For(notification.Kind),
+            _pictures.For(notification),
             "--",
             notification.Title,
             $"{notification.Room}\n{notification.Text}",

@@ -126,12 +126,16 @@ public sealed class WatcherTick : IWatcherTick
                 // SPEC §9, step 5: the toast goes up before step 7 and without waiting for
                 // the agent — the human is told at once and the classifier takes as long as it
                 // takes.
-                Announce(room, arrived);
+                // SPEC §9: the window of steps 5 and 7. Applied once, to what the tail brought
+                // back, so the toast and the run can never disagree about what counts as recent.
+                var recent = arrived.Where(Recent).ToList();
+
+                Announce(room, recent);
 
                 // SPEC §9, step 7: only the tail's new messages, and of those only the personal
                 // ones — Enqueue drops the rest. History raised by the backwards walk queues
                 // nothing, which is why this stands here and not inside the writers.
-                Enqueue(arrived);
+                Enqueue(recent);
             }
             catch (Exception failure) when (!cancellationToken.IsCancellationRequested)
             {
@@ -146,6 +150,16 @@ public sealed class WatcherTick : IWatcherTick
         // does not spend that budget — it reacts to real activity instead of digging history.
         await _backfill.RunTickAsync(cancellationToken);
     }
+
+    /// <summary>
+    /// Whether a message is recent enough to interrupt somebody about (SPEC §3, §9).
+    ///
+    /// The watcher catching its tail up after being off hands back everything since its
+    /// watermark, and a reaction on an old thread root hands the root back as new. Both are
+    /// caught here, and only here: the cache keeps them either way.
+    /// </summary>
+    private bool Recent(CachedMessage message) =>
+        _clock.UtcNow - message.Ts < TimeSpan.FromMinutes(_settings.NotifyMaxAgeMinutes);
 
     /// <summary>
     /// Step 5 of SPEC §9: one toast per new message that concerns the user personally, raised

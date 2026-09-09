@@ -51,4 +51,21 @@ public sealed record WatcherSettings
     /// team would otherwise switch the entry off with no sign of it anywhere.
     /// </summary>
     public IReadOnlyList<string> IgnoredTeams { get; init; } = [];
+
+    /// <summary>
+    /// How old a message may be and still raise a toast and an agent run (SPEC §9, steps 5 and 7).
+    ///
+    /// Measured: of 53 runs, forty-nine started in one thirty-second window — the first tick
+    /// after the watcher came up, classifying hours of backlog the человек had already read — and
+    /// twenty-six were older than a day. Among them were thread roots 36 and 63 days old, pulled
+    /// back by a reaction, on their first arrival in the cache. Age is what tells all of those
+    /// from a message worth interrupting somebody for.
+    ///
+    /// A window and not a rule about inserts: those old roots <b>were</b> inserts. Sixty minutes
+    /// would have left five of the fifty-three standing.
+    ///
+    /// It decides what to wake somebody about, never what to remember: a stale message is still
+    /// written to the cache with its mark (SPEC §6).
+    /// </summary>
+    public int NotifyMaxAgeMinutes { get; init; } = 60;
 }

@@ -7,7 +7,10 @@ namespace RocketAgent.Core;
 /// </summary>
 public sealed record ExecutorRequest
 {
-    /// <summary><c>[agent] executor</c>, verbatim from the settings.</summary>
+    /// <summary>
+    /// <c>[agent] executor</c> with this category's <c>executor_args</c> appended — see
+    /// <see cref="AgentSettings.ExecutorFor"/>. Both halves come out of the ini verbatim.
+    /// </summary>
     public required string Command { get; init; }
 
     public required CachedMessage Message { get; init; }

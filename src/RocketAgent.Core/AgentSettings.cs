@@ -42,6 +42,18 @@ public sealed record AgentSettings
     /// </summary>
     public int TimeoutMinutes { get; init; } = 30;
 
+    /// <summary>
+    /// The command step 2 is started with for this category: <see cref="Executor"/> plus that
+    /// category's <see cref="AgentCategory.ExecutorArgs"/> (SPEC §10).
+    ///
+    /// Composed here rather than at the process, because which permissions a run carries is
+    /// decidable without starting anything, and that is exactly the part a test must be able to
+    /// see. A category that grants nothing gets the command untouched — down to the absence of a
+    /// trailing space, so the ini's own line is what shows up in a log or a process list.
+    /// </summary>
+    public string ExecutorFor(AgentCategory category) =>
+        category.ExecutorArgs.Length == 0 ? Executor : $"{Executor} {category.ExecutorArgs}";
+
     public static AgentSettings Read(string path)
     {
         if (!File.Exists(path))
@@ -175,6 +187,10 @@ public sealed record AgentSettings
             Name = name,
             Description = description,
             Mode = parsed,
+
+            // Optional, and empty by default: an absent key is the behaviour that existed before
+            // it did — the executor started with nothing appended (SPEC §3).
+            ExecutorArgs = values.GetValueOrDefault("executor_args", string.Empty).Trim(),
         };
     }
 }

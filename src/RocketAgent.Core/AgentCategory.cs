@@ -23,4 +23,20 @@ public sealed record AgentCategory
     public required string Description { get; init; }
 
     public required CategoryMode Mode { get; init; }
+
+    /// <summary>
+    /// <c>executor_args</c> — what is appended to <c>[agent] executor</c> when the classifier
+    /// names this category, and nothing at all by default (SPEC §3, §10).
+    ///
+    /// This is where the executor's permissions live, and they belong to the category rather
+    /// than to the command because that is the only place the difference is written down: the
+    /// same command runs for every category, and it is the category that says how much trust the
+    /// run carries — <c>execute</c> was granted it by the user, <c>ask</c> only gathers context.
+    ///
+    /// The value is the argument text itself and not a list of tool names, because the client
+    /// does not know which program <c>[agent] executor</c> points at — the same reason it reads
+    /// the answer by its shape rather than by vendor. Whatever flag that program spells its
+    /// allow-list with, the user writes it here and we append it verbatim.
+    /// </summary>
+    public string ExecutorArgs { get; init; } = string.Empty;
 }

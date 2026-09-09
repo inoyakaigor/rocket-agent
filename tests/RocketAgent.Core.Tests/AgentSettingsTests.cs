@@ -135,6 +135,38 @@ public sealed class AgentSettingsTests : IDisposable
         Assert.Equal("claude -p", Written(Complete).Executor);
     }
 
+    /// <summary>
+    /// SPEC §3 — <c>executor_args</c> is optional, and its value is the argument text as written.
+    /// Trimmed because the ini is written by hand and a value padded with spaces is the same
+    /// value; absent means empty, which is the behaviour that existed before the key did.
+    /// </summary>
+    [Fact]
+    public void ACategoryGrantsTheExecutorNothingUnlessItSaysSo()
+    {
+        Assert.All(
+            Written(Complete).Categories,
+            category => Assert.Equal(string.Empty, category.ExecutorArgs));
+    }
+
+    [Fact]
+    public void TheGrantOfACategoryIsReadAsWrittenAndTrimmed()
+    {
+        var settings = Written("""
+            [agent]
+            classifier = claude -p --output-format json
+            executor   = claude -p
+
+            [category.action]
+            description = Нужно что-то сделать прямо сейчас
+            mode          = execute
+            executor_args =   --allowedTools "Bash(glab:*) Read"
+            """);
+
+        Assert.Equal(
+            """--allowedTools "Bash(glab:*) Read" """.TrimEnd(),
+            settings.Categories.Single().ExecutorArgs);
+    }
+
     private static string WithCategory(string mode) => $"""
         [agent]
         classifier = claude -p --output-format json

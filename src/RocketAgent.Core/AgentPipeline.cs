@@ -213,7 +213,7 @@ public sealed class AgentPipeline : IAgentQueue
             report = await _runner.ExecuteAsync(
                 new ExecutorRequest
                 {
-                    Command = _settings.Executor,
+                    Command = _settings.ExecutorFor(category),
                     Message = message,
                     Category = category,
                 },

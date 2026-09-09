@@ -211,6 +211,11 @@ public static class Program
             LogLevel.Info,
             $"watcher started, poll_seconds={settings.Watcher.PollSeconds}");
 
+        // SPEC §10: before the first tick. A run left at running by a process that died is
+        // invisible to every later question, and one sat that way for four days on the live
+        // cache before anybody noticed.
+        await agents.RecoverAsync(stop.Token);
+
         await new WatcherLoop(tick, agents, delay, settings.Watcher, log, toasts).RunAsync(stop.Token);
 
         log.Write(LogLevel.Info, "watcher stopped");

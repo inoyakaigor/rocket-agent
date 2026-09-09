@@ -282,6 +282,45 @@ public sealed class AgentPipeline : IAgentQueue
     /// queueing alone, and a tick that also carried the runs out would tie the poll interval to
     /// however long an agent takes.
     /// </summary>
+    /// <summary>
+    /// Closes runs left <see cref="RunStatus.Running"/> by a process that died (SPEC §10).
+    ///
+    /// Called at start, before the queue is touched. Found live: run 54 sat at <c>running</c>
+    /// for four days after the watcher went away, and §10 has no ending that means "still going
+    /// since last week" — so the row was invisible to every later question and had to be cleared
+    /// by hand against the database.
+    ///
+    /// Closed and not resumed. A run whose process died mid-flight is not worth continuing: what
+    /// it had done is unknown, and re-running it would spend money on a guess. What is worth
+    /// keeping is the reason, written into the report where every other ending writes one.
+    ///
+    /// <see cref="RunStatus.Pending"/> is deliberately untouched — it means "nobody has looked at
+    /// this yet", which is exactly true after a crash and is what the queue resumes from.
+    /// </summary>
+    public Task RecoverAsync(CancellationToken cancellationToken = default)
+    {
+        foreach (var abandoned in _runs.All().Where(run => run.Status == RunStatus.Running).ToList())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            _runs.Save(abandoned with
+            {
+                Status = RunStatus.Failed,
+                FinishedAt = _clock.UtcNow,
+                Report = "прогон остался в running: процесс завершился, не дойдя до конца. "
+                    + "Не возобновлён — что успело произойти, неизвестно.",
+            });
+
+            // SPEC §2: said out loud, because a watcher that tidied up after a crash in silence
+            // would hide the crash, and the crash is the part worth knowing about.
+            _log.Write(
+                LogLevel.Warning,
+                $"run {abandoned.Id} was left running by a process that died — closed as failed");
+        }
+
+        return Task.CompletedTask;
+    }
+
     public async Task RunPendingAsync(CancellationToken cancellationToken = default)
     {
         // Materialised first: RunAsync writes to the same store the query reads.

@@ -1,3 +1,4 @@
+using System.Globalization;
 namespace RocketAgent.Core;
 
 /// <summary>
@@ -30,6 +31,17 @@ public sealed record AgentSettings
     /// category that either does the wrong thing or cannot be told apart by the classifier, and
     /// neither mistake shows up anywhere near the file that caused it (SPEC §3).
     /// </summary>
+    /// <summary>
+    /// How long one run of the classifier or the executor may take before it is given up on
+    /// (SPEC §3, §10). Thirty by default, which is what was hard-coded before it was a setting.
+    ///
+    /// The queue is processed one run at a time, so this is also how long one stuck command can
+    /// hold everything behind it. Worth lowering: the log says a real run takes 15 to 28 seconds.
+    /// Note that the database cannot answer this question — <c>started_at</c> is stamped when the
+    /// run is queued, not when it starts, so what it shows is mostly waiting.
+    /// </summary>
+    public int TimeoutMinutes { get; init; } = 30;
+
     public static AgentSettings Read(string path)
     {
         if (!File.Exists(path))
@@ -54,11 +66,40 @@ public sealed record AgentSettings
         {
             Classifier = Command(agent, "classifier"),
             Executor = Command(agent, "executor"),
+
+            // Optional, unlike the two commands: its absence is the behaviour that existed
+            // before the key did, and refusing to start over a missing ceiling would be
+            // backwards (SPEC §3).
+            TimeoutMinutes = Minutes(agent, "timeout_minutes"),
             Categories = sections
                 .Where(section => section.Name.StartsWith(CategoryPrefix, StringComparison.OrdinalIgnoreCase))
                 .Select(section => Category(section.Name[CategoryPrefix.Length..], section.Values))
                 .ToList(),
         };
+    }
+
+    /// <summary>
+    /// A minute count from the <c>[agent]</c> section, or the default when it is absent. A value
+    /// that is not a positive number is a refusal and never a silent fallback: a mistyped
+    /// ceiling that quietly became thirty minutes is a ceiling nobody would notice was wrong.
+    /// </summary>
+    private static int Minutes(IReadOnlyDictionary<string, string> agent, string key)
+    {
+        if (!agent.TryGetValue(key, out var value))
+        {
+            return new AgentSettings
+            {
+                Classifier = string.Empty,
+                Executor = string.Empty,
+                Categories = [],
+            }.TimeoutMinutes;
+        }
+
+        return int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var minutes)
+            && minutes > 0
+            ? minutes
+            : throw new CacheUnavailableException(
+                $"settings.ini has an unusable '[agent] {key}': '{value}' (SPEC §3)");
     }
 
     /// <summary>

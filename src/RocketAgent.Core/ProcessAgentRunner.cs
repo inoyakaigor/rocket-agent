@@ -212,7 +212,23 @@ public sealed class ProcessAgentRunner : IAgentRunner
         return prompt.ToString();
     }
 
-    private static string ExecutorPrompt(ExecutorRequest request) =>
+    /// <summary>
+    /// What the executor is told about the world it runs in, over and above the message.
+    ///
+    /// Every line came out of a measurement. The session is not interactive because the watcher
+    /// has no console and will have less of one under a Scheduled Task — an agent that did not
+    /// know answered "ОТКАЗ: команда требует подтверждения" and stopped. <c>glab</c> is already
+    /// authorised and holds its own token, measured with stdin closed, so an agent that does not
+    /// know asks for a credential nobody is allowed to hand it. An expired SSO session is the one
+    /// failure only a person can clear, and the wrong reaction — retrying paths, regenerating
+    /// keys — is the one people actually have. And it cannot answer in the chat: SPEC §1 makes
+    /// this client read-only towards Rocket.Chat, while a real agent asked what it would do put
+    /// "reply to the room" at the end of its plan.
+    ///
+    /// Public so a test can read it without starting a process, for the same reason
+    /// <see cref="Verdict"/> is (SPEC §10).
+    /// </summary>
+    public static string ExecutorPrompt(ExecutorRequest request) =>
         new StringBuilder()
             .AppendLine(
                 CultureInfo.InvariantCulture,
@@ -225,7 +241,31 @@ public sealed class ProcessAgentRunner : IAgentRunner
                 $"id: {request.Message.Id}, комната: {request.Message.RoomId}, "
                 + $"автор: {request.Message.Author}, время: {RocketTime.ToIso(request.Message.Ts)}")
             .AppendLine(request.Message.Text ?? string.Empty)
+            .AppendLine()
+            .AppendLine(Conditions)
             .ToString();
+
+    /// <summary>
+    /// The standing conditions of every executor run. Kept apart from the prompt above so that
+    /// what is true of the machine is written once, and reads as rules rather than as part of
+    /// somebody's message.
+    /// </summary>
+    private const string Conditions = """
+        Условия работы:
+
+        - Сессия неинтерактивная: stdin закрыт, спросить подтверждения не у кого, ответа никто
+          не введёт. Команда, которая ждёт ввода, зависнет до таймаута.
+        - Всё, что требует человека — подтверждение, пароль, вход в браузере, — не пытайся
+          сделать. Опиши в отчёте, что именно нужно сделать руками, и на этом остановись.
+          Отчёт и есть результат работы: его прочитает человек.
+        - `glab` уже авторизован на этой машине и держит свой токен; отдельный токен тебе не
+          нужен и просить его не надо. `glab api ...` работает как есть.
+        - `ERROR: Cannot find valid SSO session` — это истёкшая SAML-сессия группы, живёт около
+          суток. Ключи и пути тут ни при чём, перегенерация не поможет. Скажи в отчёте, что
+          нужно открыть страницу группы в браузере и залогиниться, и остановись.
+        - Ответить в чат нельзя: клиент только читает Rocket.Chat и ничего туда не отправляет.
+          Не планируй ответ собеседнику — пиши в отчёт.
+        """;
 
     private static string Describe(CachedMessage message, Room room) =>
         new StringBuilder()

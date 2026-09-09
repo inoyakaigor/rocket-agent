@@ -290,7 +290,22 @@ public sealed class AgentPipeline : IAgentQueue
         foreach (var run in queued)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            await RunAsync(run, cancellationToken);
+
+            // SPEC §2, §9: its own reason and not the tick's. The run outlives the tick that
+            // queued it — that separation is the point of step 7 — so borrowing the tick's scope
+            // would mark lines with a tick that finished minutes ago.
+            using var reason = Trace.Begin($"run={run.Id}");
+
+            var finished = await RunAsync(run, cancellationToken);
+
+            // SPEC §2: a run that worked said nothing at all until now, so the log showed only
+            // the ones that broke. Half a picture is worse than none here — the burst that
+            // prompted the trace ids looked like silence followed by three failures.
+            _log.Write(
+                LogLevel.Info,
+                $"run {finished.Id} over {finished.SubjectId} finished: "
+                + $"{finished.Category}/{finished.Mode ?? "-"} "
+                + $"{RunStatuses.ToRaw(finished.Status)}");
         }
     }
 

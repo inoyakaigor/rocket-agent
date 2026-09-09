@@ -83,7 +83,7 @@ public sealed class FileLogSink : ILogSink, IDisposable
         var line = LineEncoding.GetBytes(
             string.Create(
                 CultureInfo.InvariantCulture,
-                $"{DateTimeOffset.UtcNow:yyyy-MM-ddTHH:mm:ss.fffZ} {level.ToString().ToLowerInvariant()} {message}\n"));
+                $"{DateTimeOffset.UtcNow:yyyy-MM-ddTHH:mm:ss.fffZ} {level.ToString().ToLowerInvariant()} {Trace.Mark(message)}\n"));
 
         lock (_gate)
         {
@@ -101,6 +101,19 @@ public sealed class FileLogSink : ILogSink, IDisposable
             // what it is for (SPEC §2).
             _file.Flush();
             _length += line.Length;
+        }
+
+        // SPEC §2: the same line to stderr, so a watcher started by hand shows its work. Under a
+        // Scheduled Task there is no console and it goes nowhere, which is why there is no test
+        // for "is anybody watching" — the answer costs nothing when it is no.
+        try
+        {
+            Console.Error.Write(LineEncoding.GetString(line));
+        }
+        catch (IOException)
+        {
+            // No console to write to. A collector that stopped because nobody was reading its
+            // log would be the one outcome worse than an unread log.
         }
     }
 

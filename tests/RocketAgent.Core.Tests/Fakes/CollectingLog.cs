@@ -9,5 +9,5 @@ internal sealed class CollectingLog : ILogSink
 
     public IEnumerable<string> Messages => _lines.Select(l => l.Message);
 
-    public void Write(LogLevel level, string message) => _lines.Add((level, message));
+    public void Write(LogLevel level, string message) => _lines.Add((level, Trace.Mark(message)));
 }

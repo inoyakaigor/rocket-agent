@@ -167,7 +167,7 @@ public static class Program
     private sealed class ConsoleLog : ILogSink
     {
         public void Write(LogLevel level, string message) =>
-            Console.Error.WriteLine($"{level.ToString().ToLowerInvariant()}: {message}");
+            Console.Error.WriteLine($"{level.ToString().ToLowerInvariant()}: {Trace.Mark(message)}");
     }
 
 }

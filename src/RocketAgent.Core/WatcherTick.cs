@@ -18,6 +18,9 @@ public sealed class WatcherTick : IWatcherTick
     /// </summary>
     private readonly RoomNames _names;
 
+    /// <summary>Which tick this is. Readable in the log, and that is its whole job (SPEC §2).</summary>
+    private int _ticks;
+
     /// <summary>
     /// Step 7 of SPEC §9. Required and not optional: SPEC §10 makes the <c>[agent]</c> section
     /// mandatory, so a watcher assembled without a pipeline is a watcher that quietly does half
@@ -82,6 +85,11 @@ public sealed class WatcherTick : IWatcherTick
     /// </summary>
     public async Task RunAsync(CancellationToken cancellationToken = default)
     {
+        // SPEC §2: everything this tick causes is marked with it — both delta chains, the
+        // backwards walk, and the line naming the run it queued. What the run itself logs later
+        // is marked by the run, because §9 lets it outlive this scope.
+        using var reason = Trace.Begin($"tick={++_ticks}");
+
         // SPEC §12.16, §12.18: change detection is built on the room's _updatedAt, never on lm —
         // lm ignores thread replies and edits. On the first run there are no rooms, so
         // updatedSince is not sent at all and rooms.get fills the table (SPEC §9).

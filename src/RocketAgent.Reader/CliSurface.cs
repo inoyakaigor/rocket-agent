@@ -281,7 +281,7 @@ public sealed class CliSurface
     /// </summary>
     private string Reported(AgentRun run)
     {
-        var table = OutputFormat.Runs([run], _settings);
+        var table = OutputFormat.Runs([_operations.Describe(run)], _settings);
         if (run.Report is not { } report)
         {
             return table;

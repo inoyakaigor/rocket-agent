@@ -76,7 +76,7 @@ public sealed class ReadOperations
     /// delivery mechanism, so there is no second one to build. Every filter is optional and they
     /// narrow together; the lines come back oldest first, as <c>idx_runs_started</c> orders them.
     /// </summary>
-    public IReadOnlyList<AgentRun> ListRuns(
+    public IReadOnlyList<RunListEntry> ListRuns(
         DateTimeOffset? since = null,
         string? category = null,
         RunStatus? status = null) =>
@@ -84,7 +84,51 @@ public sealed class ReadOperations
             .Where(run => since is null || run.StartedAt >= since)
             .Where(run => category is null || string.Equals(run.Category, category, StringComparison.Ordinal))
             .Where(run => status is null || run.Status == status)
+            .Select(Readable)
             .ToList();
+
+    /// <summary>
+    /// The readable line of one run (SPEC §11) — what <c>get_run</c> puts above the report, so
+    /// that a single run says the same things a list line does.
+    /// </summary>
+    public RunListEntry Describe(AgentRun run) => Readable(run);
+
+    /// <summary>
+    /// A run with the room, the author and the first line of the message joined in (SPEC §11).
+    ///
+    /// The subject is a message for a personal run and a room for a summary one (SPEC §4), so
+    /// both are looked for and neither is required: a run over a subject the cache never
+    /// downloaded still lists, with the fields it cannot fill left empty. Hiding it would be a
+    /// run nobody can find.
+    /// </summary>
+    private RunListEntry Readable(AgentRun run)
+    {
+        var message = _messages.Find(run.SubjectId);
+        var room = _rooms.Find(message?.RoomId ?? run.SubjectId);
+
+        return new RunListEntry
+        {
+            Id = run.Id,
+            Subject = run.SubjectId,
+            Category = run.Category,
+            Mode = run.Mode,
+            Status = run.Status,
+            FinishedAt = run.FinishedAt,
+            Room = room?.Fname ?? room?.Name,
+            Author = message?.Author,
+            Gist = FirstLine(message?.Text),
+        };
+    }
+
+    /// <summary>
+    /// The first non-empty line of the message. A whole body in a table cell would put back the
+    /// wall of text §11 gives messages a transcript for.
+    /// </summary>
+    private static string? FirstLine(string? text) =>
+        text?.ReplaceLineEndings("\n")
+            .Split('\n')
+            .FirstOrDefault(line => line.Trim().Length > 0)
+            ?.Trim();
 
     /// <summary>
     /// <c>get_run(id)</c> — one run whole, <c>report</c> included, which is the only place the

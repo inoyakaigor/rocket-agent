@@ -28,9 +28,15 @@ public sealed class RunReadingTests
     {
         var world = Recorded();
 
-        var runs = world.Operations.ListRuns(since: TestWorld.Now.AddHours(-2));
+        var kept = world.Operations.ListRuns(since: TestWorld.Now.AddHours(-2))
+            .Select(entry => entry.Id)
+            .ToHashSet();
 
-        Assert.DoesNotContain(runs, run => run.StartedAt < TestWorld.Now.AddHours(-2));
+        // The filter is on started_at, which the readable line no longer carries — it is queue
+        // time and misleads (docs/bugs/14). Checked against the store instead, which still has it.
+        Assert.DoesNotContain(
+            world.Runs.All().Where(run => run.StartedAt < TestWorld.Now.AddHours(-2)),
+            run => kept.Contains(run.Id));
     }
 
     [Fact]
@@ -74,7 +80,7 @@ public sealed class RunReadingTests
             category: "digest",
             status: RunStatus.Done);
 
-        Assert.Equal(["digest-recent"], runs.Select(run => run.SubjectId));
+        Assert.Equal(["digest-recent"], runs.Select(run => run.Subject));
     }
 
     /// <summary>

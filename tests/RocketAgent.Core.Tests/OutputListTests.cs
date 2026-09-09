@@ -55,15 +55,21 @@ public sealed class OutputListTests
         CachedMessages = 412,
     };
 
-    private static AgentRun Run(long id, RunStatus status) => new()
+    /// <summary>
+    /// A line of <c>list_runs</c> as the renderer now takes it: the room, the author and the
+    /// gist joined in, because a subject id told a reader nothing (SPEC §11).
+    /// </summary>
+    private static RunListEntry Run(long id, RunStatus status) => new()
     {
         Id = id,
-        SubjectId = $"msg-{id}",
+        Subject = $"msg-{id}",
         Category = "action",
         Mode = "execute",
         Status = status,
-        StartedAt = CacheRowsTs,
         FinishedAt = CacheRowsTs.AddSeconds(41),
+        Room = "CRM-Frontend",
+        Author = "a.petrov",
+        Gist = "надо сделать",
     };
 
     private static readonly DateTimeOffset CacheRowsTs = new(2026, 8, 15, 16, 8, 12, 933, TimeSpan.Zero);

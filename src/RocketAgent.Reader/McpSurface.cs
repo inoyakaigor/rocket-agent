@@ -214,7 +214,7 @@ public sealed class McpSurface
                 // SPEC §11: an unknown id leaves the core as a refusal and arrives below as a
                 // tool error naming it — never as an empty success, which the agent could not
                 // tell from a run that finished with nothing to say.
-                "get_run" => Listed([_operations.GetRun(Number(arguments, "id"))]),
+                "get_run" => Listed([_operations.Describe(_operations.GetRun(Number(arguments, "id")))]),
                 // SPEC §11.1: reachable only when the flag put it in the list above, so a call
                 // without the flag falls through to the refusal below — and _rooms cannot be
                 // null here, because the tool is not offered without it.
@@ -422,7 +422,7 @@ public sealed class McpSurface
     /// <c>list_runs</c> and <c>get_run</c> as structures, the way the lines of
     /// <c>list_rooms</c> travel: rendering a list into a table is the CLI's half of SPEC §11.
     /// </summary>
-    private static McpToolResult Listed(IReadOnlyList<AgentRun> runs) =>
+    private static McpToolResult Listed(IReadOnlyList<RunListEntry> runs) =>
         new() { IsError = false, RunList = runs };
 
     private static McpToolResult Fetched(string path) =>

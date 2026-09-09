@@ -32,7 +32,7 @@ public sealed record McpToolResult
     /// The lines of <c>list_runs</c>, and the single run of <c>get_run</c> (SPEC §11) — again as
     /// structures, because rendering a list into a table is the CLI's half of §11.
     /// </summary>
-    public IReadOnlyList<AgentRun>? RunList { get; init; }
+    public IReadOnlyList<RunListEntry>? RunList { get; init; }
 
     /// <summary>
     /// The records of an operation that answers with messages, already cut to the ceilings of

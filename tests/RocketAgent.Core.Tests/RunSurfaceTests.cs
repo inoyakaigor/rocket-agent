@@ -113,7 +113,7 @@ public sealed class RunSurfaceTests
 
         Assert.Equal(
             ["digest-old", "digest-recent"],
-            result.RunList!.Select(run => run.SubjectId).Order());
+            result.RunList!.Select(run => run.Subject).Order());
     }
 
     /// <summary>
@@ -127,7 +127,7 @@ public sealed class RunSurfaceTests
             "list_runs",
             new Dictionary<string, string?> { ["status"] = "waiting_user" });
 
-        Assert.Equal(["question-recent"], result.RunList!.Select(run => run.SubjectId));
+        Assert.Equal(["question-recent"], result.RunList!.Select(run => run.Subject));
     }
 
     [Fact]
@@ -169,7 +169,7 @@ public sealed class RunSurfaceTests
 
         var result = await Cli(world).RunAsync(["list_runs"]);
 
-        Assert.Equal(OutputFormat.Runs(world.Runs.All(), world.Settings), result.Stdout);
+        Assert.Equal(OutputFormat.Runs(world.Operations.ListRuns(), world.Settings), result.Stdout);
     }
 
     [Fact]
@@ -188,7 +188,7 @@ public sealed class RunSurfaceTests
         var result = await Cli(world).RunAsync(["list_runs", "--category", "digest"]);
 
         Assert.Equal(
-            OutputFormat.Runs(world.Runs.All().Where(run => run.Category == "digest").ToList(), world.Settings),
+            OutputFormat.Runs(world.Operations.ListRuns(category: "digest"), world.Settings),
             result.Stdout);
     }
 

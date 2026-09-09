@@ -70,23 +70,26 @@ public static class OutputFormat
             settings);
 
     /// <summary>
-    /// <c>list_runs</c> as a table, by the same rule as <see cref="Rooms"/>. The columns are the
-    /// columns of <c>agent_runs</c>, <c>subject_id</c> included: SPEC §10 puts a message there
-    /// for a personal run and a room for a digest one, and a header saying <c>message_id</c>
-    /// would name the wrong thing on every digest line.
+    /// <c>list_runs</c> as a table, by the same rule as <see cref="Rooms"/> — but naming the room,
+    /// the author and the first line of what was written rather than a subject id (SPEC §11).
+    /// The id column stays: <c>get_run</c> is asked with it.
+    ///
+    /// One moment and not two. <c>started_at</c> is stamped when the run is queued, so a column
+    /// for it reads as hours of work that were hours of waiting (docs/bugs/14); what a person
+    /// wants to know is when it ended.
     /// </summary>
-    public static string Runs(IReadOnlyList<AgentRun> runs, WatcherSettings settings) =>
+    public static string Runs(IReadOnlyList<RunListEntry> runs, WatcherSettings settings) =>
         Table(
-            ["id", "subject_id", "category", "mode", "status", "started_at", "finished_at"],
+            ["id", "status", "category", "room", "author", "finished_at", "gist"],
             runs.Select(run => new[]
             {
                 run.Id.ToString(CultureInfo.InvariantCulture),
-                run.SubjectId,
-                run.Category,
-                run.Mode ?? Absent,
                 Lower(run.Status),
-                Moment(run.StartedAt),
+                run.Mode is null ? run.Category : $"{run.Category}/{run.Mode}",
+                run.Room ?? Absent,
+                run.Author ?? Absent,
                 Moment(run.FinishedAt),
+                run.Gist ?? Absent,
             }),
             settings);
 

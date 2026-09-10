@@ -169,7 +169,6 @@ public sealed class WatcherHostSettingsTests : IDisposable
         return file[..start] + file[end..];
     }
 
-    /// <summary>The settings this file parses into.</summary>
     /// <summary>
     /// The optional keys of <c>[watcher]</c> read back as written. There is a defect behind this
     /// test: <c>notify_max_age_minutes</c> was documented in SPEC §3, written into the live
@@ -228,6 +227,7 @@ public sealed class WatcherHostSettingsTests : IDisposable
         Assert.Contains("experimental_auto_triage", error.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>The settings this file parses into.</summary>
     private WatcherHostSettings Written(string file) => WatcherHostSettings.Read(Saved(file));
 
     /// <summary>Puts the text on disk and hands back the path.</summary>

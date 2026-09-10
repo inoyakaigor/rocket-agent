@@ -91,7 +91,7 @@ public sealed record WatcherSettings
     public int QueueMaxAgeHours { get; init; } = 6;
 
     /// <summary>
-    /// <c>dm_silence_minutes</c> — how long a personal room has to stay quiet before what
+    /// <c>silence_minutes</c> — how long a personal room has to stay quiet before what
     /// accumulated in it is classified (SPEC §3, §9).
     ///
     /// A live exchange of twenty replies used to be twenty runs of <c>claude -p</c>: SPEC §9
@@ -104,7 +104,7 @@ public sealed record WatcherSettings
     /// in half is a request nothing can be decided about. The cost of that choice is accepted —
     /// somebody who writes without pausing gets no run until they stop.
     /// </summary>
-    public int DmSilenceMinutes { get; init; } = 10;
+    public int SilenceMinutes { get; init; } = 10;
 
     /// <summary>
     /// <c>experimental_auto_triage</c> — whether the watcher classifies chats on its own

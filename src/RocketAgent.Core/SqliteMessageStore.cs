@@ -96,6 +96,41 @@ public sealed class SqliteMessageStore : IMessageStore
         command.ExecuteNonQuery();
     }
 
+    /// <inheritdoc />
+    public IReadOnlyList<CachedMessage> ForThread(string tmid)
+    {
+        using var command = _connection.CreateCommand();
+        command.CommandText = $"SELECT {Columns} FROM messages WHERE tmid = @tmid ORDER BY ts";
+        command.Parameters.AddWithValue("@tmid", tmid);
+
+        return ReadAll(command);
+    }
+
+    /// <inheritdoc />
+    public IReadOnlyList<CachedMessage> LatestPersonalThreadReplies()
+    {
+        using var command = _connection.CreateCommand();
+
+        // `deleted` rows are out of both halves: SPEC §4 keeps the text of a deleted message, but
+        // a conversation is not raised by something its author took back, and a deletion must not
+        // count as the thread having moved either.
+        command.CommandText =
+            $"""
+            SELECT {Columns} FROM messages
+             WHERE tmid IS NOT NULL
+               AND mentions_me = @personal
+               AND deleted = 0
+               AND ts = (SELECT MAX(peer.ts) FROM messages peer
+                          WHERE peer.tmid = messages.tmid
+                            AND peer.deleted = 0)
+             ORDER BY ts
+            """;
+
+        command.Parameters.AddWithValue("@personal", (int)MentionsMeState.Personal);
+
+        return ReadAll(command);
+    }
+
     public DateTimeOffset? MaxTs(string roomId)
     {
         using var command = _connection.CreateCommand();

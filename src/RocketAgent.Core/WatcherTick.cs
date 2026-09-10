@@ -206,7 +206,7 @@ public sealed class WatcherTick : IWatcherTick
     /// </summary>
     /// <summary>
     /// Step 7 of SPEC §9 for a personal room: one run per conversation, once the room has been
-    /// quiet for <c>dm_silence_minutes</c>. The rule itself lives in
+    /// quiet for <c>silence_minutes</c>. The rule itself lives in
     /// <see cref="AgentPipeline.EnqueueSettled"/> — the tick only says when to ask.
     /// </summary>
     private void EnqueueSettled()
@@ -236,8 +236,8 @@ public sealed class WatcherTick : IWatcherTick
         }
 
         // SPEC §9: a personal room is a dialogue, so its run waits for the exchange to end —
-        // EnqueueSettled below raises it once the room has been quiet. Nothing is dropped here;
-        // the arrival path simply is not the one that queues a conversation. The toast above has
+        // EnqueueSettled raises it once the room has been quiet. Nothing is dropped here; the
+        // arrival path simply is not the one that queues a conversation. The toast above has
         // already gone up, which is the half that is right per message.
         if (room.Kind == RoomKind.Direct)
         {
@@ -246,6 +246,15 @@ public sealed class WatcherTick : IWatcherTick
 
         foreach (var message in arrived)
         {
+            // A thread is a conversation too, in a room of any kind, and following one makes
+            // every reply personally addressed — so a reply waits for the thread to settle by
+            // the same rule. What is left for the arrival path is a mention that stands on its
+            // own: somebody wrote a message naming the user, outside any thread.
+            if (message.Tmid is not null)
+            {
+                continue;
+            }
+
             if (_agents.Enqueue(message) is { } run)
             {
                 _log.Write(LogLevel.Info, $"message {message.Id} queued for classification as run {run.Id}");

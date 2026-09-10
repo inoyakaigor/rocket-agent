@@ -31,6 +31,28 @@ public interface IMessageStore
     DateTimeOffset? MaxTs(string roomId);
 
     /// <summary>
+    /// For every thread whose <b>newest</b> message is addressed to the user personally, that
+    /// message — one row per <c>tmid</c>, oldest first (SPEC §9).
+    ///
+    /// Newest and not merely newest-personal, and that is the whole trick: it makes the row's own
+    /// <c>ts</c> the moment the thread last moved, so the silence gate needs nothing else to
+    /// measure, and a thread the user has already answered in drops out by itself — his own
+    /// messages are never <c>Personal</c> (SPEC §9).
+    ///
+    /// Its own query rather than a filter over <see cref="ForRoom"/>: the gate runs every tick
+    /// and has to look at every thread, and <c>ForRoom</c> over every room would materialise the
+    /// whole cache once a minute — 600 thousand messages over 188 rooms by the measurement of
+    /// SPEC §12.10. Threads answering this are counted in tens.
+    /// </summary>
+    IReadOnlyList<CachedMessage> LatestPersonalThreadReplies();
+
+    /// <summary>
+    /// The replies of one thread, oldest first, root not included (SPEC §4). Deleted rows stay:
+    /// the mark of §6 is what a reader of the conversation needs to see.
+    /// </summary>
+    IReadOnlyList<CachedMessage> ForThread(string tmid);
+
+    /// <summary>
     /// The cached message that quoted <paramref name="messageId"/> — the one whose
     /// <c>attachments[].message_link</c> names that id (SPEC §7, step 2). Searched over
     /// <c>raw</c> and not over a column of its own: on a personal volume a scan is cheaper than

@@ -27,7 +27,7 @@ public sealed record ClassifierRequest
     ///
     /// A personal room is a dialogue, so classifying its last line alone asks the wrong question:
     /// the twentieth reply of a conversation is «спасибо», and on its own that is neither a
-    /// request nor a notice. The batch is what the silence of <c>dm_silence_minutes</c>
+    /// request nor a notice. The batch is what the silence of <c>silence_minutes</c>
     /// delimited — see <see cref="AgentPipeline"/>.
     /// </summary>
     public IReadOnlyList<CachedMessage> Conversation { get; init; } = [];

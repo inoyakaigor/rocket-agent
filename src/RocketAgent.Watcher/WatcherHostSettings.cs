@@ -73,7 +73,7 @@ public sealed record WatcherHostSettings
                 // a refusal — see Optional below.
                 NotifyMaxAgeMinutes = Optional(values, "watcher.notify_max_age_minutes", Fallback.NotifyMaxAgeMinutes),
                 QueueMaxAgeHours = Optional(values, "watcher.queue_max_age_hours", Fallback.QueueMaxAgeHours),
-                DmSilenceMinutes = Optional(values, "watcher.dm_silence_minutes", Fallback.DmSilenceMinutes),
+                SilenceMinutes = Optional(values, "watcher.silence_minutes", Fallback.SilenceMinutes),
                 ExperimentalAutoTriage = Flag(
                     values,
                     "watcher.experimental_auto_triage",

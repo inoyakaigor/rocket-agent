@@ -92,7 +92,7 @@ public sealed class AgentPipeline : IAgentQueue
 
     /// <summary>
     /// The other half of step 7 for personal rooms (SPEC §9): one run per <b>conversation</b>,
-    /// raised once the room has been quiet for <c>dm_silence_minutes</c>.
+    /// raised once the room has been quiet for <c>silence_minutes</c>.
     ///
     /// Measured: a live exchange of twenty replies was twenty runs of <c>claude -p</c>, because
     /// §9 counts every message of a <c>d</c> room as addressed to the user. That is right for the
@@ -114,29 +114,39 @@ public sealed class AgentPipeline : IAgentQueue
     /// </summary>
     public IReadOnlyList<AgentRun> EnqueueSettled()
     {
-        var settled = _clock.UtcNow.AddMinutes(-_watcher.DmSilenceMinutes);
+        var settled = _clock.UtcNow.AddMinutes(-_watcher.SilenceMinutes);
         var queued = new List<AgentRun>();
+
+        // A thread is a conversation of its own, in a room of any kind, and it is the more
+        // expensive of the two: measured on the live cache, 48 of 94 runs were raised by replies
+        // inside threads, 38 of them in threads the user follows. One discussion produced
+        // fourteen runs and another ten, and twelve of those messages were under twenty
+        // characters — «спасибо», «уже вижу». Following a thread makes every reply in it
+        // personally addressed (SPEC §12.20), which is right, and per-reply runs never followed
+        // from it.
+        //
+        // The row the store hands back is the thread's newest message, so its ts is when the
+        // thread last moved; nothing else has to be asked.
+        foreach (var reply in _messages.LatestPersonalThreadReplies().Where(m => m.Ts <= settled))
+        {
+            Take(reply, queued);
+        }
 
         foreach (var room in _rooms.All().Where(room => room.Kind == RoomKind.Direct))
         {
+            var plain = Plain(room.Id);
+
             // Still being written in — the exchange is not over, and half a request is a request
             // there is nothing to decide about.
-            if (_messages.MaxTs(room.Id) is not { } last || last > settled)
+            if (plain.Count == 0 || plain[^1].Ts > settled)
             {
                 continue;
             }
 
-            var latest = _messages.ForRoom(room.Id)
-                .LastOrDefault(message => message.MentionsMe == MentionsMeState.Personal);
-
-            if (latest is null || Ran(latest.Id))
+            if (plain.LastOrDefault(message => message.MentionsMe == MentionsMeState.Personal)
+                is { } latest)
             {
-                continue;
-            }
-
-            if (Queue(latest) is { } run)
-            {
-                queued.Add(run);
+                Take(latest, queued);
             }
         }
 
@@ -144,11 +154,47 @@ public sealed class AgentPipeline : IAgentQueue
     }
 
     /// <summary>
+    /// The room's messages that belong to no thread, oldest first — the room-level conversation
+    /// (SPEC §9).
+    ///
+    /// A thread reply is out for the obvious reason, and <b>a thread root is out too</b>: it is
+    /// the message its thread is about, so it belongs to that discussion and not to the one
+    /// around it. Without that, a thread inside a personal chat was queued twice — once by the
+    /// thread gate over the last reply, once by the room gate over the root, which is two runs
+    /// over one exchange and exactly what this is all for. Roothood is read off the tmids present
+    /// in the room, so it costs no second query.
+    /// </summary>
+    private List<CachedMessage> Plain(string roomId)
+    {
+        var all = _messages.ForRoom(roomId);
+        var threads = all
+            .Select(message => message.Tmid)
+            .OfType<string>()
+            .ToHashSet(StringComparer.Ordinal);
+
+        return all
+            .Where(message => message.Tmid is null && !threads.Contains(message.Id))
+            .ToList();
+    }
+
+    /// <summary>
+    /// Queues one settled conversation, unless its last message already has a run. Both gates
+    /// reach it, so what "already covered" means is decided once.
+    /// </summary>
+    private void Take(CachedMessage subject, List<AgentRun> queued)
+    {
+        if (!Ran(subject.Id) && Queue(subject) is { } run)
+        {
+            queued.Add(run);
+        }
+    }
+
+    /// <summary>
     /// What was said before <paramref name="subject"/> in the same exchange, oldest first
     /// (SPEC §9, §10).
     ///
     /// The exchange is delimited by the same silence that raised the run: walking back from the
-    /// subject while each step is no further than <c>dm_silence_minutes</c> from the one after
+    /// subject while each step is no further than <c>silence_minutes</c> from the one after
     /// it. So the batch is exactly what the gate decided was over, no new setting is involved,
     /// and the two cannot disagree about where a conversation ends.
     ///
@@ -158,15 +204,33 @@ public sealed class AgentPipeline : IAgentQueue
     /// </summary>
     private IReadOnlyList<CachedMessage> Conversation(Room room, CachedMessage subject)
     {
+        // A thread carries its own boundary, which is what makes this the easier of the two: the
+        // conversation is the thread, root included — the root is what the replies are about, and
+        // without it a batch of «можешь глянуть?» explains nothing. No gap walk is needed, and
+        // the silence above only decided that the discussion was over.
+        if (subject.Tmid is { } tmid)
+        {
+            var root = _messages.Find(tmid);
+            var replies = _messages.ForThread(tmid)
+                .Where(message => message.Ts < subject.Ts)
+
+                // The root is kept out of the cut rather than counted into it: dropping the one
+                // message the whole thread is about would be the worst row to lose.
+                .TakeLast(root is null ? _watcher.DigestMax : _watcher.DigestMax - 1);
+
+            return (root is null ? replies : replies.Prepend(root)).ToList();
+        }
+
         if (room.Kind != RoomKind.Direct)
         {
             return [];
         }
 
-        var gap = TimeSpan.FromMinutes(_watcher.DmSilenceMinutes);
-        var before = _messages.ForRoom(room.Id)
-            .Where(message => message.Ts < subject.Ts)
-            .ToList();
+        var gap = TimeSpan.FromMinutes(_watcher.SilenceMinutes);
+
+        // The same split the gate makes, and by the same helper: what belongs to a thread is that
+        // thread's conversation, not this one.
+        var before = Plain(room.Id).Where(message => message.Ts < subject.Ts).ToList();
 
         var taken = new List<CachedMessage>();
         var next = subject.Ts;

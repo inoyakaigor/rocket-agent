@@ -38,6 +38,21 @@ internal sealed class InMemoryMessageStore : IMessageStore
     public DateTimeOffset? MaxTs(string roomId) =>
         _messages.Values.Where(m => m.RoomId == roomId).Max(m => (DateTimeOffset?)m.Ts);
 
+    public IReadOnlyList<CachedMessage> ForThread(string tmid) =>
+        _messages.Values
+            .Where(m => string.Equals(m.Tmid, tmid, StringComparison.Ordinal))
+            .OrderBy(m => m.Ts)
+            .ToList();
+
+    public IReadOnlyList<CachedMessage> LatestPersonalThreadReplies() =>
+        _messages.Values
+            .Where(m => m.Tmid is not null && !m.Deleted)
+            .GroupBy(m => m.Tmid!, StringComparer.Ordinal)
+            .Select(thread => thread.MaxBy(m => m.Ts)!)
+            .Where(newest => newest.MentionsMe == MentionsMeState.Personal)
+            .OrderBy(m => m.Ts)
+            .ToList();
+
     /// <summary>
     /// SPEC §7, step 2 — the message whose <c>attachments[].message_link</c> names this id. The
     /// link is read out of <c>raw</c>, because that is the only place an attachment exists

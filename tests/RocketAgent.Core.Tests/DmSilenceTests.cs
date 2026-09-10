@@ -19,7 +19,7 @@ public sealed class DmSilenceTests
 {
     private const string RoomId = "room-dm-petrov";
 
-    /// <summary>Ten minutes is the default of <c>dm_silence_minutes</c> (SPEC §3).</summary>
+    /// <summary>Ten minutes is the default of <c>silence_minutes</c> (SPEC §3).</summary>
     private static readonly TimeSpan Silence = TimeSpan.FromMinutes(10);
 
     [Fact]
@@ -108,7 +108,7 @@ public sealed class DmSilenceTests
 
     /// <summary>
     /// The conversation handed to the classifier is what the silence delimited — walked back
-    /// while each step is no further than <c>dm_silence_minutes</c> from the one after it. So the
+    /// while each step is no further than <c>silence_minutes</c> from the one after it. So the
     /// gate and the batch cannot disagree about where a conversation ends.
     /// </summary>
     [Fact]

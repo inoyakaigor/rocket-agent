@@ -21,5 +21,16 @@ public sealed record ClassifierRequest
     /// <summary><c>null</c> for a message that is not a thread reply (SPEC §10).</summary>
     public CachedMessage? ThreadRoot { get; init; }
 
+    /// <summary>
+    /// What was said before <see cref="Message"/> in the same exchange, oldest first, and empty
+    /// when there is nothing to add (SPEC §9, §10).
+    ///
+    /// A personal room is a dialogue, so classifying its last line alone asks the wrong question:
+    /// the twentieth reply of a conversation is «спасибо», and on its own that is neither a
+    /// request nor a notice. The batch is what the silence of <c>dm_silence_minutes</c>
+    /// delimited — see <see cref="AgentPipeline"/>.
+    /// </summary>
+    public IReadOnlyList<CachedMessage> Conversation { get; init; } = [];
+
     public required IReadOnlyList<AgentCategory> Categories { get; init; }
 }

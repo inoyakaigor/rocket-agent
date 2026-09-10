@@ -17,4 +17,12 @@ public sealed record ExecutorRequest
 
     /// <summary>The category the classifier named, with the mode that let this step run.</summary>
     public required AgentCategory Category { get; init; }
+
+    /// <inheritdoc cref="ClassifierRequest.Conversation"/>
+    /// <remarks>
+    /// Handed to this step as well as to the classifier, and for a stronger reason: the executor
+    /// is the half that acts. Acting on the last line of an exchange it cannot see is how it
+    /// answers the wrong question with real consequences.
+    /// </remarks>
+    public IReadOnlyList<CachedMessage> Conversation { get; init; } = [];
 }

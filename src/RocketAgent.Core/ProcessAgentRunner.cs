@@ -151,6 +151,21 @@ public sealed class ProcessAgentRunner : IAgentRunner
                 $"- {category.Name}: {category.Description}");
         }
 
+        // SPEC §9, §10: before the message, because that is the order it was said in — and
+        // because the last line of a dialogue is what the message usually is.
+        if (request.Conversation.Count > 0)
+        {
+            prompt.AppendLine()
+                .AppendLine(
+                    "Разговор до этого сообщения (это личная переписка, оценивай её целиком, "
+                    + "а не только последнюю реплику):");
+
+            foreach (var earlier in request.Conversation)
+            {
+                prompt.Append(Describe(earlier, request.Room));
+            }
+        }
+
         prompt.AppendLine()
             .AppendLine("Сообщение:")
             .Append(Describe(request.Message, request.Room));
@@ -228,12 +243,32 @@ public sealed class ProcessAgentRunner : IAgentRunner
     /// Public so a test can read it without starting a process, for the same reason
     /// <see cref="Verdict"/> is (SPEC §10).
     /// </summary>
-    public static string ExecutorPrompt(ExecutorRequest request) =>
-        new StringBuilder()
+    public static string ExecutorPrompt(ExecutorRequest request)
+    {
+        var prompt = new StringBuilder()
             .AppendLine(
                 CultureInfo.InvariantCulture,
                 $"Категория: {request.Category.Name} ({CategoryModes.ToRaw(request.Category.Mode)}) — "
-                + $"{request.Category.Description}")
+                + $"{request.Category.Description}");
+
+        // SPEC §9: this step acts, so a conversation it cannot see is the surest way to have it
+        // act on the wrong thing — the last line of an exchange is often «спасибо».
+        if (request.Conversation.Count > 0)
+        {
+            prompt.AppendLine()
+                .AppendLine("Разговор до этого сообщения (личная переписка, целиком):");
+
+            foreach (var earlier in request.Conversation)
+            {
+                prompt.AppendLine(
+                    CultureInfo.InvariantCulture,
+                    $"id: {earlier.Id}, автор: {earlier.Author}, "
+                    + $"время: {RocketTime.ToIso(earlier.Ts)}");
+                prompt.AppendLine(earlier.Text ?? string.Empty);
+            }
+        }
+
+        return prompt
             .AppendLine()
             .AppendLine("Сообщение:")
             .AppendLine(
@@ -244,6 +279,7 @@ public sealed class ProcessAgentRunner : IAgentRunner
             .AppendLine()
             .AppendLine(Conditions)
             .ToString();
+    }
 
     /// <summary>
     /// The standing conditions of every executor run. Kept apart from the prompt above so that

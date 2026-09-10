@@ -87,6 +87,115 @@ public sealed class AgentPipeline : IAgentQueue
             return null;
         }
 
+        return Queue(message);
+    }
+
+    /// <summary>
+    /// The other half of step 7 for personal rooms (SPEC §9): one run per <b>conversation</b>,
+    /// raised once the room has been quiet for <c>dm_silence_minutes</c>.
+    ///
+    /// Measured: a live exchange of twenty replies was twenty runs of <c>claude -p</c>, because
+    /// §9 counts every message of a <c>d</c> room as addressed to the user. That is right for the
+    /// toast and follows for nothing else — at ~$0.16 and ~15 seconds a run, the conversation had
+    /// moved three messages on by the time one finished, so its answer was stale before it was
+    /// shown.
+    ///
+    /// Walked over the room store and not over what <c>rooms.get</c> returned this tick, for the
+    /// same reason <see cref="RunDigestsAsync"/> is: silence means nothing arrived, so the room
+    /// this is about is precisely the one the delta does not mention.
+    ///
+    /// The subject is the last message of the exchange, which is what makes this need no
+    /// bookkeeping of its own: <see cref="Queue"/> already refuses a second run over the same
+    /// message, so a room where nothing was said since the last run queues nothing.
+    ///
+    /// The two halves of step 7 are offered separately rather than one vetoing the other, and
+    /// choosing between them is the tick's: which of them applies is a question about <b>when</b>
+    /// a conversation is over, and the clock and the schedule are the tick's (SPEC §9).
+    /// </summary>
+    public IReadOnlyList<AgentRun> EnqueueSettled()
+    {
+        var settled = _clock.UtcNow.AddMinutes(-_watcher.DmSilenceMinutes);
+        var queued = new List<AgentRun>();
+
+        foreach (var room in _rooms.All().Where(room => room.Kind == RoomKind.Direct))
+        {
+            // Still being written in — the exchange is not over, and half a request is a request
+            // there is nothing to decide about.
+            if (_messages.MaxTs(room.Id) is not { } last || last > settled)
+            {
+                continue;
+            }
+
+            var latest = _messages.ForRoom(room.Id)
+                .LastOrDefault(message => message.MentionsMe == MentionsMeState.Personal);
+
+            if (latest is null || Ran(latest.Id))
+            {
+                continue;
+            }
+
+            if (Queue(latest) is { } run)
+            {
+                queued.Add(run);
+            }
+        }
+
+        return queued;
+    }
+
+    /// <summary>
+    /// What was said before <paramref name="subject"/> in the same exchange, oldest first
+    /// (SPEC §9, §10).
+    ///
+    /// The exchange is delimited by the same silence that raised the run: walking back from the
+    /// subject while each step is no further than <c>dm_silence_minutes</c> from the one after
+    /// it. So the batch is exactly what the gate decided was over, no new setting is involved,
+    /// and the two cannot disagree about where a conversation ends.
+    ///
+    /// Cut from the old end by <c>digest_max</c>, like every other batch of §10: a room somebody
+    /// writes in all day with no ten-minute gap is one conversation by this rule, and unbounded
+    /// is not a size a prompt can be.
+    /// </summary>
+    private IReadOnlyList<CachedMessage> Conversation(Room room, CachedMessage subject)
+    {
+        if (room.Kind != RoomKind.Direct)
+        {
+            return [];
+        }
+
+        var gap = TimeSpan.FromMinutes(_watcher.DmSilenceMinutes);
+        var before = _messages.ForRoom(room.Id)
+            .Where(message => message.Ts < subject.Ts)
+            .ToList();
+
+        var taken = new List<CachedMessage>();
+        var next = subject.Ts;
+
+        for (var i = before.Count - 1; i >= 0 && next - before[i].Ts <= gap; i--)
+        {
+            taken.Add(before[i]);
+            next = before[i].Ts;
+        }
+
+        taken.Reverse();
+        return taken.TakeLast(_watcher.DigestMax).ToList();
+    }
+
+    /// <summary>
+    /// Whether this message has a run already. Asked before queueing a settled conversation, so
+    /// that a quiet room does not report the same run as newly queued on every tick — the tick
+    /// writes a log line per run it raised, and a room nobody has written in since would fill the
+    /// log with one a minute.
+    /// </summary>
+    private bool Ran(string subjectId) =>
+        _runs.All().Any(run => string.Equals(run.SubjectId, subjectId, StringComparison.Ordinal));
+
+    /// <summary>
+    /// The insert itself, shared by both halves of step 7 so that the dedup rule and the shape of
+    /// a queued row are written once.
+    /// </summary>
+    private AgentRun? Queue(CachedMessage message)
+    {
         // SPEC §10: one run per message. Queueing the same _id again hands back the run that is
         // already there — otherwise a restart of the watcher over an unfinished queue would
         // double the work and the reports. Asked of the whole table rather than of an index of
@@ -159,6 +268,11 @@ public sealed class AgentPipeline : IAgentQueue
                     // classifier cannot see. A root that is not cached stays null rather than
                     // being fetched — the queue does not go to the server (SPEC §6).
                     ThreadRoot = message.Tmid is null ? null : _messages.Find(message.Tmid),
+
+                    // SPEC §9: a personal run covers the conversation the silence closed, not
+                    // the one line it ended on. Empty for every other kind of room, where a
+                    // mention is a message addressed to somebody and stands on its own.
+                    Conversation = Conversation(room, message),
                     Categories = _settings.Categories,
                 },
                 cancellationToken);
@@ -216,6 +330,7 @@ public sealed class AgentPipeline : IAgentQueue
                     Command = _settings.ExecutorFor(category),
                     Message = message,
                     Category = category,
+                    Conversation = Conversation(room, message),
                 },
                 cancellationToken);
         }

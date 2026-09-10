@@ -143,7 +143,7 @@ public sealed class WatcherTick : IWatcherTick
                 // SPEC §9, step 7: only the tail's new messages, and of those only the personal
                 // ones — Enqueue drops the rest. History raised by the backwards walk queues
                 // nothing, which is why this stands here and not inside the writers.
-                Enqueue(recent);
+                Enqueue(room, recent);
             }
             catch (Exception failure) when (!cancellationToken.IsCancellationRequested)
             {
@@ -153,6 +153,11 @@ public sealed class WatcherTick : IWatcherTick
                 await _failures.RoomFailedAsync(room.Id, failure, cancellationToken);
             }
         }
+
+        // SPEC §9: the other half of step 7 — a personal room that has gone quiet. Outside the
+        // loop above on purpose: silence means nothing arrived, so the room this is about is
+        // exactly the one the delta of rooms.get does not mention.
+        EnqueueSettled();
 
         // SPEC §6, §9: backfill_pages pages per tick for all rooms at once, and the tail above
         // does not spend that budget — it reacts to real activity instead of digging history.
@@ -199,13 +204,42 @@ public sealed class WatcherTick : IWatcherTick
     /// <see cref="AgentPipeline.Enqueue"/> — one place decides what a run is raised on, so the
     /// tick cannot drift from the rule by reading the mark differently.
     /// </summary>
-    private void Enqueue(IReadOnlyList<CachedMessage> arrived)
+    /// <summary>
+    /// Step 7 of SPEC §9 for a personal room: one run per conversation, once the room has been
+    /// quiet for <c>dm_silence_minutes</c>. The rule itself lives in
+    /// <see cref="AgentPipeline.EnqueueSettled"/> — the tick only says when to ask.
+    /// </summary>
+    private void EnqueueSettled()
+    {
+        if (!_settings.ExperimentalAutoTriage)
+        {
+            return;
+        }
+
+        foreach (var run in _agents.EnqueueSettled())
+        {
+            _log.Write(
+                LogLevel.Info,
+                $"conversation over {run.SubjectId} settled and queued as run {run.Id}");
+        }
+    }
+
+    private void Enqueue(Room room, IReadOnlyList<CachedMessage> arrived)
     {
         // SPEC §3, §9: the whole of the watcher's own initiative hangs off one key. Off, the
         // client still reads, still remembers and still raises toasts — it just never decides
         // by itself to spend money. `retry_run` is unaffected: a person asking for a run is not
         // the watcher deciding to.
         if (!_settings.ExperimentalAutoTriage)
+        {
+            return;
+        }
+
+        // SPEC §9: a personal room is a dialogue, so its run waits for the exchange to end —
+        // EnqueueSettled below raises it once the room has been quiet. Nothing is dropped here;
+        // the arrival path simply is not the one that queues a conversation. The toast above has
+        // already gone up, which is the half that is right per message.
+        if (room.Kind == RoomKind.Direct)
         {
             return;
         }

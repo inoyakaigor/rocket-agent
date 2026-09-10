@@ -6,6 +6,9 @@ namespace RocketAgent.Core.Tests;
 /// SPEC §3, §9 — <c>experimental_auto_triage</c>, the one switch over the watcher's own
 /// initiative.
 ///
+/// A group room throughout, not a personal one: SPEC §9 holds a personal room back until it
+/// goes quiet, and a test written on one would be measuring that gate instead of this switch.
+///
 /// Everything that spends money without a human present sits behind it. What does not: toasts,
 /// which cost nothing and are what a person expects of a messenger, and the queue itself — a row
 /// is <c>pending</c> because somebody put it there, and <c>retry_run</c> is a person asking for a
@@ -13,7 +16,7 @@ namespace RocketAgent.Core.Tests;
 /// </summary>
 public sealed class AutoTriageSwitchTests
 {
-    private const string RoomId = "room-dm-petrov";
+    private const string RoomId = "room-crm-frontend";
 
     private const string MessageId = "msg-personal";
 
@@ -61,7 +64,7 @@ public sealed class AutoTriageSwitchTests
     public async Task AQueuedRunIsStillExecutedWithTheSwitchOff()
     {
         var world = World(autoTriage: false);
-        var room = world.AddRoom(RoomId, RoomKind.Direct);
+        var room = world.AddRoom(RoomId, RoomKind.PrivateGroup);
         var message = await world.IncomingAsync(Mentioning(TestWorld.Now));
 
         var queued = world.Agents.Enqueue(await world.Mentions.UpsertAsync(message, room))!;
@@ -89,8 +92,8 @@ public sealed class AutoTriageSwitchTests
     private static async Task<TestWorld> TickedAsync(bool autoTriage)
     {
         var world = World(autoTriage);
-        world.AddRoom(RoomId, RoomKind.Direct);
-        world.Fake.RoomsGet = ServerJson.RoomsGet(ServerJson.Room(RoomId, "d", TestWorld.Now));
+        world.AddRoom(RoomId, RoomKind.PrivateGroup);
+        world.Fake.RoomsGet = ServerJson.RoomsGet(ServerJson.Room(RoomId, "p", TestWorld.Now));
         world.Fake.Updated = ServerJson.SyncPage(updated: [Mentioning(TestWorld.Now)]);
 
         await world.Watcher.RunAsync();

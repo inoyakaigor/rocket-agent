@@ -170,6 +170,61 @@ public sealed class WatcherHostSettingsTests : IDisposable
     }
 
     /// <summary>The settings this file parses into.</summary>
+    /// <summary>
+    /// The optional keys of <c>[watcher]</c> read back as written. There is a defect behind this
+    /// test: <c>notify_max_age_minutes</c> was documented in SPEC §3, written into the live
+    /// settings file and never parsed at all — it worked only because the value in the file
+    /// happened to equal the default. A key nobody reads looks exactly like a key that has no
+    /// effect, so each of them is named here.
+    /// </summary>
+    [Fact]
+    public void TheOptionalWatcherKeysAreRead()
+    {
+        var settings = Written(Complete.Replace(
+            "message_max_chars = 4000",
+            """
+            message_max_chars = 4000
+            notify_max_age_minutes   = 15
+            dm_silence_minutes       = 7
+            experimental_auto_triage = false
+            """,
+            StringComparison.Ordinal)).Watcher;
+
+        Assert.Equal(15, settings.NotifyMaxAgeMinutes);
+        Assert.Equal(7, settings.DmSilenceMinutes);
+        Assert.False(settings.ExperimentalAutoTriage);
+    }
+
+    /// <summary>
+    /// Absent, each falls back on what <see cref="WatcherSettings"/> itself declares — the file
+    /// of an earlier build has to keep starting (SPEC §3).
+    /// </summary>
+    [Fact]
+    public void TheOptionalWatcherKeysMayBeAbsent()
+    {
+        var settings = Written(Complete).Watcher;
+        var declared = new WatcherSettings();
+
+        Assert.Equal(declared.NotifyMaxAgeMinutes, settings.NotifyMaxAgeMinutes);
+        Assert.Equal(declared.DmSilenceMinutes, settings.DmSilenceMinutes);
+        Assert.Equal(declared.ExperimentalAutoTriage, settings.ExperimentalAutoTriage);
+    }
+
+    /// <summary>
+    /// A value that is not true or false is a refusal and never a quiet fallback: a switch over
+    /// whether the client spends money on its own is the last place to guess at (SPEC §3).
+    /// </summary>
+    [Fact]
+    public void AnUnusableSwitchIsRefused()
+    {
+        var error = Assert.Throws<CacheUnavailableException>(() => Written(Complete.Replace(
+            "message_max_chars = 4000",
+            "message_max_chars = 4000\nexperimental_auto_triage = yes",
+            StringComparison.Ordinal)));
+
+        Assert.Contains("experimental_auto_triage", error.Message, StringComparison.Ordinal);
+    }
+
     private WatcherHostSettings Written(string file) => WatcherHostSettings.Read(Saved(file));
 
     /// <summary>Puts the text on disk and hands back the path.</summary>

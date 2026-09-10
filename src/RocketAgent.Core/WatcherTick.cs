@@ -201,6 +201,15 @@ public sealed class WatcherTick : IWatcherTick
     /// </summary>
     private void Enqueue(IReadOnlyList<CachedMessage> arrived)
     {
+        // SPEC §3, §9: the whole of the watcher's own initiative hangs off one key. Off, the
+        // client still reads, still remembers and still raises toasts — it just never decides
+        // by itself to spend money. `retry_run` is unaffected: a person asking for a run is not
+        // the watcher deciding to.
+        if (!_settings.ExperimentalAutoTriage)
+        {
+            return;
+        }
+
         foreach (var message in arrived)
         {
             if (_agents.Enqueue(message) is { } run)

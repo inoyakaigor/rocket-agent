@@ -168,8 +168,17 @@ public sealed class WatcherLoop
     {
         try
         {
+            // The queue is drained whatever `experimental_auto_triage` says: a row is pending
+            // because somebody put it there, and `retry_run` is a person asking for a run
+            // (SPEC §11). The switch is over the watcher's own initiative, not over the queue.
             await _agents.RunPendingAsync(cancellationToken);
-            await _agents.RunDigestsAsync(cancellationToken);
+
+            // A summary, on the other hand, is the watcher deciding by itself that a period is
+            // over — the same initiative the tick's enqueue is behind, so the same key.
+            if (_settings.ExperimentalAutoTriage)
+            {
+                await _agents.RunDigestsAsync(cancellationToken);
+            }
         }
         catch (OperationCanceledException)
         {

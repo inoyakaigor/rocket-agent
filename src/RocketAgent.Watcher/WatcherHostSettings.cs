@@ -67,6 +67,17 @@ public sealed record WatcherHostSettings
                 OutputMaxChars = Number(values, "watcher.output_max_chars"),
                 MessageMaxChars = Number(values, "watcher.message_max_chars"),
 
+                // SPEC §3: optional, unlike everything above them. Each was added after the
+                // section existed, so an absent key means "the behaviour from before it", and a
+                // file written for an earlier build has to keep starting. A wrong value is still
+                // a refusal — see Optional below.
+                NotifyMaxAgeMinutes = Optional(values, "watcher.notify_max_age_minutes", Fallback.NotifyMaxAgeMinutes),
+                DmSilenceMinutes = Optional(values, "watcher.dm_silence_minutes", Fallback.DmSilenceMinutes),
+                ExperimentalAutoTriage = Flag(
+                    values,
+                    "watcher.experimental_auto_triage",
+                    Fallback.ExperimentalAutoTriage),
+
                 // SPEC §3: optional, unlike everything above it. An empty list is the behaviour
                 // the client had before the section existed, so a file without it is not a file
                 // missing a key — and a required blacklist would refuse to start over a line
@@ -140,6 +151,39 @@ public sealed record WatcherHostSettings
         Uri.TryCreate(Text(values, key), UriKind.Absolute, out var url)
             ? url
             : throw new CacheUnavailableException($"settings.ini has an unusable '{key}' (SPEC §3)");
+
+    /// <summary>
+    /// The defaults of <see cref="WatcherSettings"/> itself, so an optional key below falls back
+    /// on the same value the record declares and the two cannot drift apart.
+    /// </summary>
+    private static readonly WatcherSettings Fallback = new();
+
+    /// <summary>
+    /// A number that the file may leave out, but may not get wrong: a mistyped ceiling that
+    /// quietly became the default is a ceiling nobody would notice was wrong (SPEC §3).
+    /// </summary>
+    private static int Optional(IReadOnlyDictionary<string, string> values, string key, int fallback) =>
+        values.TryGetValue(key, out var value) && value.Length > 0
+            ? Number(values, key)
+            : fallback;
+
+    /// <summary>
+    /// A yes-or-no key. <c>true</c>/<c>false</c> as <see cref="bool.TryParse"/> reads them, and
+    /// anything else is a refusal by the same rule as <see cref="Optional"/> — a switch over
+    /// whether the client spends money on its own is the last place for a quiet fallback.
+    /// </summary>
+    private static bool Flag(IReadOnlyDictionary<string, string> values, string key, bool fallback)
+    {
+        if (!values.TryGetValue(key, out var value) || value.Length == 0)
+        {
+            return fallback;
+        }
+
+        return bool.TryParse(value, out var flag)
+            ? flag
+            : throw new CacheUnavailableException(
+                $"settings.ini has a '{key}' that is not true or false: '{value}' (SPEC §3)");
+    }
 
     private static int Number(IReadOnlyDictionary<string, string> values, string key) =>
         int.TryParse(

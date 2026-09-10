@@ -68,4 +68,40 @@ public sealed record WatcherSettings
     /// written to the cache with its mark (SPEC §6).
     /// </summary>
     public int NotifyMaxAgeMinutes { get; init; } = 60;
+
+    /// <summary>
+    /// <c>dm_silence_minutes</c> — how long a personal room has to stay quiet before what
+    /// accumulated in it is classified (SPEC §3, §9).
+    ///
+    /// A live exchange of twenty replies used to be twenty runs of <c>claude -p</c>: SPEC §9
+    /// counts every message of a <c>d</c> room as addressed to the user, which is right for the
+    /// toast and does not follow for a run. Measured at ~$0.16 and ~15 seconds a run, and by the
+    /// time one finished the conversation had moved three messages on, so its answer was stale
+    /// before it was shown.
+    ///
+    /// Silence and not a debounce by the clock: a personal chat is a dialogue, and a request cut
+    /// in half is a request nothing can be decided about. The cost of that choice is accepted —
+    /// somebody who writes without pausing gets no run until they stop.
+    /// </summary>
+    public int DmSilenceMinutes { get; init; } = 10;
+
+    /// <summary>
+    /// <c>experimental_auto_triage</c> — whether the watcher classifies chats on its own
+    /// initiative at all (SPEC §3, §9, §10).
+    ///
+    /// This is the one switch over everything that spends money with nobody watching. Toasts are
+    /// not behind it: they cost nothing and they are what a person expects of a messenger. Nor is
+    /// <c>retry_run</c> — a human asking for a run is not the watcher deciding to.
+    ///
+    /// The default follows the build, which is what the user asked for: a Debug binary is the one
+    /// being worked on, a Release binary is the one installed and left running. The key is
+    /// written into <c>settings.ini</c> by <c>install</c>, so the difference is only ever visible
+    /// in a file assembled by hand.
+    /// </summary>
+    public bool ExperimentalAutoTriage { get; init; } =
+#if DEBUG
+        true;
+#else
+        false;
+#endif
 }

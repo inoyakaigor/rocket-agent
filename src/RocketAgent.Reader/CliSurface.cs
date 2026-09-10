@@ -192,6 +192,7 @@ public sealed class CliSurface
                 Optional(arguments, "category"),
                 Status(arguments, "status")), _settings),
             "get_run" => Reported(_operations.GetRun(Number(arguments, "id"))),
+            "retry_run" => Requeued(_operations.RetryRun(Number(arguments, "id"))),
             _ => throw new InvalidOperationException($"command '{command}' is not served by this surface"),
         };
 
@@ -293,6 +294,16 @@ public sealed class CliSurface
 
         return $"{table}{Separator}{body}";
     }
+
+    /// <summary>
+    /// What <c>retry_run</c> did, then the run it did it to — through the very
+    /// <see cref="OutputFormat.Runs"/> <c>list_runs</c> prints, so the run is named by its room,
+    /// its author and the first line of the message and not by a bare id (SPEC §11). The line
+    /// comes first because it is the answer to the question that was asked; the table below it
+    /// says which run the answer is about.
+    /// </summary>
+    private string Requeued(RunRetryResult retried) =>
+        $"{retried.Line}{Separator}{OutputFormat.Runs([retried.Run], _settings)}";
 
     /// <summary>A blank line between the per-room transcripts of one search answer.</summary>
     private static readonly string Separator = new('\n', 2);

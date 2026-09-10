@@ -148,10 +148,12 @@ public static class Program
             server, cache.Rooms, cache.Messages, clock, settings.Watcher, log, mentions, files);
         var reader = new RoomReader(cache.Rooms, cache.Messages, tail, clock, settings.Watcher);
 
-        // SPEC §11, «объявленное обязано работать»: list_runs and get_run are registered on both
-        // surfaces, so the runs store has to be here — a core assembled without it would refuse
-        // two of the eight operations in the live binary while the list still promised them.
-        return new ReadOperations(cache.Rooms, cache.Messages, reader, server, files, cache.Runs);
+        // SPEC §11, «объявленное обязано работать»: list_runs, get_run and retry_run are
+        // registered on both surfaces, so the runs store has to be here — a core assembled
+        // without it would refuse three of the nine operations in the live binary while the list
+        // still promised them. The clock travels for the same reason: retry_run stamps
+        // started_at on the row it queues.
+        return new ReadOperations(cache.Rooms, cache.Messages, reader, server, files, cache.Runs, clock);
     }
 
     /// <summary>Real time, read in one place so nothing below reaches for <c>UtcNow</c>.</summary>

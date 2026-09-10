@@ -17,7 +17,7 @@ public sealed class DebugSurfaceTests
 {
     private const string RoomId = "room-crm-frontend";
 
-    /// <summary>The eight of the §11 table, and nothing beyond them, when no flag was given.</summary>
+    /// <summary>The nine of the §11 table, and nothing beyond them, when no flag was given.</summary>
     [Fact]
     public void WithoutTheFlagTheSurfaceOffersNoWriteAtAll()
     {

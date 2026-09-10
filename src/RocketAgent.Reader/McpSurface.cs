@@ -4,10 +4,15 @@ using RocketAgent.Core;
 namespace RocketAgent.Reader;
 
 /// <summary>
-/// The MCP surface of SPEC §11 — one of the two shapes over the one core. It registers the read
+/// The MCP surface of SPEC §11 — one of the two shapes over the one core. It registers the
 /// operations of §11 and nothing else: the operation that changes the collector's behaviour
 /// lives on the other binary and only as a CLI, because an agent reading untrusted message text
 /// must not be able to widen what gets downloaded.
+///
+/// The one operation here that writes is <c>retry_run</c>, and what it writes is a row of our
+/// own <c>agent_runs</c>. That is a different thing from <c>set_room</c>: it asks for work that
+/// the message already asked for once and it reaches Rocket.Chat with nothing at all, so the
+/// read-only promise of §1 holds across it.
 /// </summary>
 public sealed class McpSurface
 {
@@ -46,12 +51,12 @@ public sealed class McpSurface
     /// The registration point: the read operations of the SPEC §11 table that this surface can
     /// actually serve, each with its description and argument schema. §11 «объявленное обязано
     /// работать» — a tool in the list is a promise the agent will act on, and a refusal saying
-    /// "not implemented yet" it cannot tell from a breakage. All eight operations of the table
+    /// "not implemented yet" it cannot tell from a breakage. All nine operations of the table
     /// of §11 are here; the one operation that changes the collector deliberately is not.
     /// </summary>
     public IReadOnlyList<McpToolDescriptor> Tools { get; }
 
-    /// <summary>The eight operations of the §11 table, the whole release surface.</summary>
+    /// <summary>The nine operations of the §11 table, the whole release surface.</summary>
     private static IReadOnlyList<McpToolDescriptor> ReadTools { get; } =
     [
         new McpToolDescriptor
@@ -169,6 +174,18 @@ public sealed class McpSurface
                 Argument("id", "Идентификатор прогона, как его отдаёт list_runs.", required: true),
             ],
         },
+        new McpToolDescriptor
+        {
+            Name = "retry_run",
+            Description = "Поставить упавший прогон обратно в очередь: заводится новый pending "
+                + "по тому же сообщению, вотчер подхватит его на ближайшем такте. Старая строка "
+                + "и её отчёт остаются как есть. Если по этому сообщению уже стоит pending или "
+                + "running — не делает ничего и говорит об этом.",
+            Arguments =
+            [
+                Argument("id", "Идентификатор упавшего прогона, как его отдаёт list_runs.", required: true),
+            ],
+        },
     ];
 
     /// <summary>
@@ -215,6 +232,12 @@ public sealed class McpSurface
                 // tool error naming it — never as an empty success, which the agent could not
                 // tell from a run that finished with nothing to say.
                 "get_run" => Listed([_operations.Describe(_operations.GetRun(Number(arguments, "id")))]),
+
+                // SPEC §11: on this surface too, and on the release one — the runs that need
+                // retrying sit in the base of the person reading them, not behind a flag he
+                // starts by hand. It writes to our own agent_runs and nowhere else, so the
+                // read-only promise of §1 about Rocket.Chat is untouched.
+                "retry_run" => Requeued(_operations.RetryRun(Number(arguments, "id"))),
                 // SPEC §11.1: reachable only when the flag put it in the list above, so a call
                 // without the flag falls through to the refusal below — and _rooms cannot be
                 // null here, because the tool is not offered without it.
@@ -424,6 +447,16 @@ public sealed class McpSurface
     /// </summary>
     private static McpToolResult Listed(IReadOnlyList<RunListEntry> runs) =>
         new() { IsError = false, RunList = runs };
+
+    /// <summary>
+    /// <c>retry_run</c> answers with both halves of SPEC §11: the line saying what happened —
+    /// queued, or already standing in the queue — and the run itself as a structure, named the
+    /// way <c>list_runs</c> names one. Neither alone is enough: the line without the run leaves
+    /// a bare id, and the run without the line leaves the agent unable to tell the two outcomes
+    /// apart, since both are a success.
+    /// </summary>
+    private static McpToolResult Requeued(RunRetryResult retried) =>
+        new() { IsError = false, Line = retried.Line, RunList = [retried.Run] };
 
     private static McpToolResult Fetched(string path) =>
         new() { IsError = false, FilePath = path };

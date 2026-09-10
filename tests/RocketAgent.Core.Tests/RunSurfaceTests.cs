@@ -5,8 +5,8 @@ namespace RocketAgent.Core.Tests;
 
 /// <summary>
 /// SPEC §11: one core, two surfaces — an MCP tool and a CLI command with the same name and the
-/// same arguments. <c>list_runs</c> and <c>get_run</c> are two of the eight operations of the
-/// table, so a surface that serves the other six is serving three quarters of a promise.
+/// same arguments. <c>list_runs</c> and <c>get_run</c> are two of the nine operations of the
+/// table, so a surface that serves the other seven is serving most of a promise and not all.
 ///
 /// «Объявленное обязано работать» cuts the other way too: now that the core answers these two,
 /// leaving them off the list means the agent never sees the results of the watcher at all — and
@@ -14,7 +14,7 @@ namespace RocketAgent.Core.Tests;
 /// </summary>
 public sealed class RunSurfaceTests
 {
-    /// <summary>The eight operations of the SPEC §11 table — no ninth, and none missing.</summary>
+    /// <summary>The nine operations of the SPEC §11 table — no tenth, and none missing.</summary>
     private static readonly string[] SpecOperations =
     [
         "list_rooms",
@@ -25,6 +25,7 @@ public sealed class RunSurfaceTests
         "get_file",
         "list_runs",
         "get_run",
+        "retry_run",
     ];
 
     [Fact]

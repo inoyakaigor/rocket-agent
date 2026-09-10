@@ -3,9 +3,13 @@ using System.Text.Json;
 namespace RocketAgent.Core;
 
 /// <summary>
-/// The one core behind both surfaces of SPEC §11 — the read operations themselves, with no MCP
-/// and no CLI in sight. Cache first, then a freshness check (SPEC §6); every answer carries the
+/// The one core behind both surfaces of SPEC §11 — the operations themselves, with no MCP and no
+/// CLI in sight. Cache first, then a freshness check (SPEC §6); every answer carries the
 /// freshness of the rooms it was built from, per room and never per answer.
+///
+/// All of them read Rocket.Chat and only read it (SPEC §1). <c>retry_run</c> is the one that
+/// writes, and it writes a row of our own <c>agent_runs</c> — the same table the cache is
+/// already written into. Nothing leaves for the server, and nothing is marked read there.
 /// </summary>
 public sealed class ReadOperations
 {
@@ -21,11 +25,19 @@ public sealed class ReadOperations
     private readonly FileSync? _files;
 
     /// <summary>
-    /// The <c>agent_runs</c> half of SPEC §11, behind <c>list_runs</c> and <c>get_run</c>.
+    /// The <c>agent_runs</c> half of SPEC §11, behind <c>list_runs</c>, <c>get_run</c> and
+    /// <c>retry_run</c>.
     /// <c>null</c> on a core assembled without it — the operations then refuse instead of
     /// answering with an empty list, which an agent would read as "the watcher did nothing".
     /// </summary>
     private readonly IRunStore? _runs;
+
+    /// <summary>
+    /// Needed by <c>retry_run</c> alone, which stamps <c>started_at</c> on the row it queues
+    /// (SPEC §4, §10). Every other operation of §11 only reads, so a core assembled without a
+    /// clock still serves them and refuses that one.
+    /// </summary>
+    private readonly IClock? _clock;
 
     public ReadOperations(
         IRoomStore rooms,
@@ -51,8 +63,9 @@ public sealed class ReadOperations
     }
 
     /// <summary>
-    /// The same core with the run-reading half of SPEC §11 on it — <c>list_runs</c> and
-    /// <c>get_run</c>. Additive like the file half above.
+    /// The same core with the runs half of SPEC §11 on it — <c>list_runs</c>, <c>get_run</c>
+    /// and <c>retry_run</c>. Additive like the file half above; the clock is the last of them
+    /// because only <c>retry_run</c> writes a row and so only it needs "now".
     /// </summary>
     public ReadOperations(
         IRoomStore rooms,
@@ -60,7 +73,8 @@ public sealed class ReadOperations
         RoomReader reader,
         IRocketServer server,
         FileSync? files,
-        IRunStore? runs)
+        IRunStore? runs,
+        IClock? clock = null)
     {
         _rooms = rooms;
         _messages = messages;
@@ -68,6 +82,7 @@ public sealed class ReadOperations
         _server = server;
         _files = files;
         _runs = runs;
+        _clock = clock;
     }
 
     /// <summary>
@@ -138,6 +153,89 @@ public sealed class ReadOperations
     public AgentRun GetRun(long id) => Runs().Find(id) ?? throw new UnknownRunException(id);
 
     /// <summary>
+    /// <c>retry_run(id)</c> — a fallen run back into the queue (SPEC §11).
+    ///
+    /// A run is raised once, by a message arriving (SPEC §9). There is no second arrival, so a
+    /// run that failed stays failed for good and the work it stood for is quietly lost. What
+    /// made the operation necessary was a batch of exactly that: runs whose executor had no
+    /// rights of its own, all of which would pass now, and nothing to reach them with.
+    ///
+    /// The retry is a new <see cref="RunStatus.Pending"/> row over the same subject and nothing
+    /// besides — the same insert <see cref="AgentPipeline.Enqueue"/> makes, picked up by the
+    /// watcher on its next tick (SPEC §10). Enqueue itself cannot serve it: its own rule is one
+    /// run per message, so it would hand back the very failed row being retried.
+    ///
+    /// The old row is left exactly as it stands, report included. Why the last attempt fell is
+    /// the only thing that separates trying again from trying blindly.
+    /// </summary>
+    public RunRetryResult RetryRun(long id)
+    {
+        var runs = Runs();
+        var run = runs.Find(id) ?? throw new UnknownRunException(id);
+
+        // The queue classifies a message (SPEC §10), so a subject that is not one would be
+        // queued only to die on the next tick with "message is not in the cache". Two cases land
+        // here: a summary run, whose subject is a room (SPEC §4), and a run whose message the
+        // cache no longer holds. A run raised to fail is worse than no run, so both are refused
+        // rather than queued.
+        if (_messages.Find(run.SubjectId) is null)
+        {
+            throw new InvalidOperationException(
+                $"run '{id}' is over subject '{run.SubjectId}', which is not a message in the "
+                + "cache: a summary run is raised by its room's schedule (SPEC §10) and a "
+                + "message that is gone cannot be classified again");
+        }
+
+        // Idempotence, and the whole of the safeguard: repeating one retry has to cost nothing,
+        // because a counter per run was deliberately put off. Both unfinished statuses block —
+        // pending means nobody has looked at it yet, running means the classifier is talking to
+        // the model right now, and a second row would buy the same answer twice.
+        if (runs.All().FirstOrDefault(other =>
+            string.Equals(other.SubjectId, run.SubjectId, StringComparison.Ordinal)
+            && other.Status is RunStatus.Pending or RunStatus.Running) is { } waiting)
+        {
+            return new RunRetryResult
+            {
+                Queued = false,
+                Run = Readable(waiting),
+                Line = $"по этому сообщению уже стоит прогон {waiting.Id} "
+                    + $"({RunStatuses.ToRaw(waiting.Status)}) — ничего не поставлено",
+            };
+        }
+
+        var queued = runs.Add(new AgentRun
+        {
+            Id = 0,
+            SubjectId = run.SubjectId,
+
+            // Nothing of the old verdict travels: the classifier names the category again (SPEC
+            // §10), and a row opening with the previous answer would claim a decision this
+            // attempt has not made. The same opening a queued personal run has.
+            Category = AgentCategory.Unclassified,
+            Mode = null,
+            Status = RunStatus.Pending,
+            StartedAt = Clock().UtcNow,
+        });
+
+        return new RunRetryResult
+        {
+            Queued = true,
+            Run = Readable(queued),
+            Line = $"прогон {run.Id} поставлен в очередь заново — новый прогон {queued.Id}; "
+                + "вотчер подхватит его на ближайшем такте",
+        };
+    }
+
+    /// <summary>
+    /// The clock <c>retry_run</c> stamps <c>started_at</c> with, or a refusal saying it is not
+    /// there — never <c>UtcNow</c> read on the spot, which would put the one moment of SPEC §4
+    /// outside the clock every other moment goes through.
+    /// </summary>
+    private IClock Clock() =>
+        _clock ?? throw new InvalidOperationException(
+            "this core was assembled without a clock, retry_run cannot stamp started_at");
+
+    /// <summary>
     /// The <c>agent_runs</c> half, or a refusal saying it is not there. Never an empty list
     /// instead: an agent would read that as "the watcher did nothing" and act on the silence
     /// (SPEC §11).
@@ -145,7 +243,7 @@ public sealed class ReadOperations
     private IRunStore Runs() =>
         _runs ?? throw new InvalidOperationException(
             "this core was assembled without the agent_runs half of SPEC §4, "
-            + "list_runs and get_run cannot be served");
+            + "list_runs, get_run and retry_run cannot be served");
 
     /// <summary>
     /// <c>get_file(file_id)</c> — the path to the local file, downloading it when there is none

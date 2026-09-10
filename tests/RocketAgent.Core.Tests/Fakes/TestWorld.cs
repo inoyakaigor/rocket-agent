@@ -169,7 +169,8 @@ internal sealed class TestWorld
     /// instance.
     /// </summary>
     public ReadOperations Operations =>
-        _operations ??= new ReadOperations(Rooms, Messages, Reader, Server, files: null, runs: Runs);
+        _operations ??= new ReadOperations(
+            Rooms, Messages, Reader, Server, files: null, runs: Runs, clock: Clock);
 
     /// <summary>
     /// Cached like the services above, and for the same reason: the hour since the last

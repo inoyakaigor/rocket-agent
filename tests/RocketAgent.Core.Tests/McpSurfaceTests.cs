@@ -6,7 +6,7 @@ namespace RocketAgent.Core.Tests;
 
 /// <summary>
 /// SPEC §11 — the MCP surface of <c>rocket-reader</c>. One core, two shapes: the tools are the
-/// read operations of the §11 table and nothing besides them. <c>set-room</c> lives on the other
+/// operations of the §11 table and nothing besides them. <c>set-room</c> lives on the other
 /// binary and only as a CLI, because an agent reading untrusted message text must not be able to
 /// widen what gets downloaded; the refusals of the core arrive as tool errors, and the truncation
 /// marks and freshness travel out as data rather than as text.
@@ -15,7 +15,7 @@ public sealed class McpSurfaceTests
 {
     private const string RoomId = "room-crm-frontend";
 
-    /// <summary>The eight operations of the SPEC §11 table, by the names the table gives them.</summary>
+    /// <summary>The nine operations of the SPEC §11 table, by the names the table gives them.</summary>
     private static readonly string[] ReadOperationNames =
     [
         "list_rooms",
@@ -26,12 +26,14 @@ public sealed class McpSurfaceTests
         "get_file",
         "list_runs",
         "get_run",
+        "retry_run",
     ];
 
     /// <summary>
-    /// The read operations of §11 and nothing besides them — no more, so nothing crept onto the
-    /// surface unnoticed, and in particular nothing that writes, since the table holds no
-    /// writing operation to be a subset of. "No fewer" is the same demand read through §11
+    /// The operations of §11 and nothing besides them — no more, so nothing crept onto the
+    /// surface unnoticed, and in particular nothing that writes to Rocket.Chat or widens what
+    /// is downloaded from it: the only writer in the table is <c>retry_run</c>, and it writes a
+    /// row of our own <c>agent_runs</c>. "No fewer" is the same demand read through §11
     /// «объявленное обязано работать»: the list may only omit an operation the surface does not
     /// serve, so every name it leaves out is invoked here and has to come back unregistered.
     /// </summary>
@@ -71,8 +73,13 @@ public sealed class McpSurfaceTests
     }
 
     /// <summary>
-    /// And no other state-changing tool either — the guard is the shape of the whole surface and
-    /// not one blocked name, so a tool added later has to trip this test to appear (SPEC §11).
+    /// And no tool that changes the workspace either — the guard is the shape of the whole
+    /// surface and not one blocked name, so a tool added later has to trip this test to appear
+    /// (SPEC §11).
+    ///
+    /// <c>retry_run</c> passes it and is meant to: what it changes is a row of our own
+    /// <c>agent_runs</c>, and the verbs above are the ones that would name an operation on
+    /// Rocket.Chat or on what we download from it.
     /// </summary>
     [Fact]
     public void NoRegisteredToolNameCarriesAWritingVerb()
@@ -86,7 +93,7 @@ public sealed class McpSurfaceTests
     }
 
     /// <summary>
-    /// The agent picks one of eight names by its description alone, so an undescribed tool turns
+    /// The agent picks one of nine names by its description alone, so an undescribed tool turns
     /// the choice into a guess.
     /// </summary>
     [Fact]

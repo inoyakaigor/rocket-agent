@@ -70,6 +70,27 @@ public sealed record WatcherSettings
     public int NotifyMaxAgeMinutes { get; init; } = 60;
 
     /// <summary>
+    /// <c>queue_max_age_hours</c> — how long a run may stand in the queue before it is closed
+    /// instead of carried out (SPEC §3, §10).
+    ///
+    /// Measured: forty <c>pending</c> rows on the live cache, all of them queued on 5 September
+    /// inside eight seconds — the last tick before the watcher stopped — and still standing on
+    /// 10 September. Starting the watcher would have carried out forty runs over five-day-old
+    /// «спасибо» at ~$0.16 apiece.
+    ///
+    /// Its own key and not <see cref="NotifyMaxAgeMinutes"/>, though the two look alike. That
+    /// one measures a message: is this recent enough to interrupt a human about. This one
+    /// measures the wait of a row in a queue carried out one run at a time, and that scales with
+    /// how long a run takes — 15–28 seconds normally and up to <c>timeout_minutes</c> (30) when
+    /// one hangs. Sixty minutes of queue would therefore be spent by two hung runs, and
+    /// everything behind them would be thrown away as stale while the watcher was up and working.
+    ///
+    /// Six hours: an order above the worst honest drain, two orders below the five days that
+    /// prompted this.
+    /// </summary>
+    public int QueueMaxAgeHours { get; init; } = 6;
+
+    /// <summary>
     /// <c>dm_silence_minutes</c> — how long a personal room has to stay quiet before what
     /// accumulated in it is classified (SPEC §3, §9).
     ///

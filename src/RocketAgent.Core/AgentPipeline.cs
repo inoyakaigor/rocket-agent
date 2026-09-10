@@ -277,12 +277,6 @@ public sealed class AgentPipeline : IAgentQueue
     };
 
     /// <summary>
-    /// Every run still sitting in the queue, one after another. Deliberately not part of
-    /// <see cref="Enqueue"/> and not part of the watcher tick: SPEC §9 asks the tick for the
-    /// queueing alone, and a tick that also carried the runs out would tie the poll interval to
-    /// however long an agent takes.
-    /// </summary>
-    /// <summary>
     /// Closes runs left <see cref="RunStatus.Running"/> by a process that died (SPEC §10).
     ///
     /// Called at start, before the queue is touched. Found live: run 54 sat at <c>running</c>
@@ -321,14 +315,39 @@ public sealed class AgentPipeline : IAgentQueue
         return Task.CompletedTask;
     }
 
+    /// <summary>
+    /// Every run still sitting in the queue, one after another. Deliberately not part of
+    /// <see cref="Enqueue"/> and not part of the watcher tick: SPEC §9 asks the tick for the
+    /// queueing alone, and a tick that also carried the runs out would tie the poll interval to
+    /// however long an agent takes.
+    ///
+    /// A row older than <c>queue_max_age_hours</c> is closed here instead of carried out (SPEC
+    /// §10). The queue has no expiry of its own otherwise: while the watcher runs it is filled
+    /// and emptied within the minute, but a stopped watcher turns it into a bill that the next
+    /// start pays — forty rows queued in eight seconds on 5 September were still standing on the
+    /// 10th, ~$0.16 of <c>claude -p</c> apiece.
+    /// </summary>
     public async Task RunPendingAsync(CancellationToken cancellationToken = default)
     {
+        // Taken once, before the first run, and deliberately not per row. The queue is carried
+        // out one run at a time, so the tail of a batch is minutes — with a hung run, up to
+        // timeout_minutes — older by the time it is reached than the head. A border moving with
+        // the clock would let a slow drain declare its own tail outdated, which is the threshold
+        // eating the work it exists to protect.
+        var border = _clock.UtcNow.AddHours(-_watcher.QueueMaxAgeHours);
+
         // Materialised first: RunAsync writes to the same store the query reads.
         var queued = _runs.All().Where(run => run.Status == RunStatus.Pending).ToList();
 
         foreach (var run in queued)
         {
             cancellationToken.ThrowIfCancellationRequested();
+
+            if (run.StartedAt < border)
+            {
+                Outdated(run);
+                continue;
+            }
 
             // SPEC §2, §9: its own reason and not the tick's. The run outlives the tick that
             // queued it — that separation is the point of step 7 — so borrowing the tick's scope
@@ -346,6 +365,35 @@ public sealed class AgentPipeline : IAgentQueue
                 + $"{finished.Category}/{finished.Mode ?? "-"} "
                 + $"{RunStatuses.ToRaw(finished.Status)}");
         }
+    }
+
+    /// <summary>
+    /// A run that stood in the queue past <c>queue_max_age_hours</c> (SPEC §3, §10).
+    ///
+    /// <see cref="RunStatus.Failed"/> and no new status: SPEC §4 has five and wants neither more
+    /// nor fewer, and of the five this is the only honest one — the run produced no result, and
+    /// <see cref="RunStatus.Done"/> would claim work that never happened. What "outdated" means
+    /// lives in the report, where the forty live rows were closed by hand.
+    ///
+    /// No toast, unlike every other failure of SPEC §10. A failure is announced because a human
+    /// can act on it; a five-day-old «спасибо» that was never classified is not, and forty of
+    /// them at once at logon is the noise SPEC §2 exists to keep out.
+    /// </summary>
+    private void Outdated(AgentRun run)
+    {
+        Finish(
+            run,
+            RunStatus.Failed,
+            $"outdated: поставлен в очередь {RocketTime.ToIso(run.StartedAt)}, "
+                + "вотчер стоял — прогон не запускался");
+
+        // SPEC §2: out loud, for the same reason the crash cleanup is — a queue thrown away in
+        // silence looks exactly like a queue that was empty, and the reason it filled up (the
+        // watcher was off for days) is the part worth knowing.
+        _log.Write(
+            LogLevel.Warning,
+            $"run {run.Id} over {run.SubjectId} stood in the queue since "
+            + $"{RocketTime.ToIso(run.StartedAt)} — closed as outdated, not carried out");
     }
 
     /// <summary>

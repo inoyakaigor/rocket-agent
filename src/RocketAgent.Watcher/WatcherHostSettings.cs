@@ -72,6 +72,7 @@ public sealed record WatcherHostSettings
                 // file written for an earlier build has to keep starting. A wrong value is still
                 // a refusal — see Optional below.
                 NotifyMaxAgeMinutes = Optional(values, "watcher.notify_max_age_minutes", Fallback.NotifyMaxAgeMinutes),
+                QueueMaxAgeHours = Optional(values, "watcher.queue_max_age_hours", Fallback.QueueMaxAgeHours),
                 DmSilenceMinutes = Optional(values, "watcher.dm_silence_minutes", Fallback.DmSilenceMinutes),
                 ExperimentalAutoTriage = Flag(
                     values,

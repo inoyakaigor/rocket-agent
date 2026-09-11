@@ -48,15 +48,19 @@ public sealed class RangeReadTests
     /// is the half of the old rule that was right, and losing it would put a request behind
     /// every question about last week.
     ///
-    /// Note what "inside" means: the upper bound has to be older than the newest cached message.
-    /// A range ending at midnight tonight is not inside the cache — the first version of this
-    /// test asked for one and was right to fail.
+    /// "Inside" now means inside at both ends, and this test had to say so (docs/bugs/13). The
+    /// upper bound has to be older than the newest cached message — a range ending at midnight
+    /// tonight is not inside the cache, and the first version of this test asked for one and was
+    /// right to fail. The lower bound has to be no older than <c>synced_from</c>, because that
+    /// is where guaranteed coverage begins: below it the cache holding nothing and the client
+    /// never having downloaded anything look identical, and the reader now digs rather than
+    /// answering "nobody wrote there".
     /// </summary>
     [Fact]
     public async Task ARangeInsideTheCacheAsksTheServerForNothing()
     {
         var world = new TestWorld();
-        world.AddRoom(RoomId, checkedAt: TestWorld.Now.AddHours(-2));
+        world.AddRoom(RoomId, checkedAt: TestWorld.Now.AddHours(-2), syncedFrom: DayStart.AddHours(-1));
         await world.CacheAsync(ServerJson.Message("msg-old", RoomId, DayStart.AddHours(9)));
         await world.CacheAsync(ServerJson.Message("msg-late", RoomId, TestWorld.Now.AddMinutes(-1)));
 

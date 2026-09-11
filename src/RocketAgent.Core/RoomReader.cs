@@ -1,14 +1,15 @@
 namespace RocketAgent.Core;
 
 /// <summary>
-/// The read path: cache first, then a freshness check (SPEC §6).
-/// <c>rooms.get</c> never participates here.
+/// The read path: cache first, then a freshness check (SPEC §6), and — when the range asked for
+/// reaches further back than the cache goes — a bounded walk backwards (SPEC §11, docs/bugs/13).
 /// </summary>
 public sealed class RoomReader
 {
     private readonly IRoomStore _rooms;
     private readonly IMessageStore _messages;
     private readonly TailSync _tail;
+    private readonly HistoryWalk _walk;
     private readonly IClock _clock;
     private readonly WatcherSettings _settings;
 
@@ -17,11 +18,13 @@ public sealed class RoomReader
         IMessageStore messages,
         TailSync tail,
         IClock clock,
-        WatcherSettings settings)
+        WatcherSettings settings,
+        HistoryWalk walk)
     {
         _rooms = rooms;
         _messages = messages;
         _tail = tail;
+        _walk = walk;
         _clock = clock;
         _settings = settings;
     }
@@ -90,6 +93,56 @@ public sealed class RoomReader
 
         await _tail.SyncRoomAsync(room.Id, cancellationToken);
         return true;
+    }
+
+    /// <summary>
+    /// Walks history backwards until coverage reaches <paramref name="until"/>, and says whether
+    /// it went to the server at all (SPEC §6, §11, docs/bugs/13).
+    ///
+    /// This is the half of the client that used to belong to the watcher alone, and the reason
+    /// it moved is what the user asks for: «в прошлом месяце писали о чём-то таком, проверь чат
+    /// и треды в нём». Against a room the watcher had not dug through yet, that question had no
+    /// answer at all — coverage began wherever the background walk happened to have reached, and
+    /// the reader only ever walked forward.
+    ///
+    /// Three things stop it, and all three are honest endings rather than errors:
+    /// <list type="bullet">
+    /// <item>coverage reached the asked-for moment — the answer is complete;</item>
+    /// <item><c>reader_max_pages</c> is spent — the answer is short, and the coverage bounds it
+    /// carries say so (SPEC §11), which is the whole reason those bounds are in every answer;</item>
+    /// <item>history ended — there is nothing older, and the room is marked done.</item>
+    /// </list>
+    ///
+    /// An ignored room is not walked, by the same rule that keeps it out of the tail: the ban is
+    /// policy and not a watcher detail (SPEC §6).
+    /// </summary>
+    public async Task<bool> ReachBackAsync(
+        Room room,
+        DateTimeOffset until,
+        CancellationToken cancellationToken = default)
+    {
+        if (room.Attention == RoomAttention.Ignore)
+        {
+            return false;
+        }
+
+        var walked = false;
+
+        for (var page = 0; page < _settings.ReaderMaxPages; page++)
+        {
+            // A room whose walk is closed has nothing older to offer, and one already covering
+            // the moment has nothing to fetch. Checked before each page and not once: both
+            // become true *because* of the page just walked.
+            if (room.BackfillDone || room.SyncedFrom is { } from && from <= until)
+            {
+                break;
+            }
+
+            room = await _walk.OnePageAsync(room, cancellationToken);
+            walked = true;
+        }
+
+        return walked;
     }
 
     /// <summary>

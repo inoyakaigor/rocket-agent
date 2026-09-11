@@ -377,11 +377,22 @@ public sealed class ReadOperations
         // cached message catches the tail up first, through the same implementation the tail
         // read uses.
         var covered = _messages.MaxTs(roomId);
-        var source = covered is null || to > covered
-            ? await _reader.CatchUpAsync(room, cancellationToken)
-                ? TranscriptSource.Server
-                : TranscriptSource.Cache
-            : TranscriptSource.Cache;
+        var fetched = (covered is null || to > covered)
+            && await _reader.CatchUpAsync(room, cancellationToken);
+
+        // And the other end (docs/bugs/13). A question about last month against a room the
+        // walk has not reached yet used to be answered "nothing was written" — coverage simply
+        // began later than the range, and the reader only ever walked forward. Now it digs, on
+        // a budget of its own: a person is waiting, which is what makes this different from the
+        // watcher's background pace (SPEC §6, §11).
+        //
+        // Re-read first: the catch-up above may have moved synced_from on a room that had none.
+        if (_rooms.Find(roomId) is { } caught && (caught.SyncedFrom is null || from < caught.SyncedFrom))
+        {
+            fetched |= await _reader.ReachBackAsync(caught, from, cancellationToken);
+        }
+
+        var source = fetched ? TranscriptSource.Server : TranscriptSource.Cache;
 
         var inRange = _messages.ForRoom(roomId)
             .Where(message => message.Ts >= from && message.Ts <= to)

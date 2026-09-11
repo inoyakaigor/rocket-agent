@@ -158,8 +158,12 @@ public static class Program
         var tail = new TailSync(
             server, cache.Rooms, cache.Messages, clock, settings.Watcher, log, mentions, files);
 
+        // SPEC §6: one walk for both binaries — the reader digs backwards on demand now
+        // (docs/bugs/13), and where coverage begins must have one implementation.
+        var walk = new HistoryWalk(server, cache.Rooms, log, mentions, files);
+
         var backfill = new Backfiller(
-            server, cache.Rooms, cache.Messages, failures, clock, settings.Watcher, log, mentions, files);
+            server, cache.Rooms, cache.Messages, failures, clock, settings.Watcher, log, walk);
 
         // SPEC §10: the classifier and the executor are the commands out of settings.ini, started
         // as processes. This is the only place ProcessAgentRunner is put together — everything

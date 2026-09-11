@@ -146,7 +146,11 @@ public static class Program
         var files = new FileSync(server, cache.Files, clock, root);
         var tail = new TailSync(
             server, cache.Rooms, cache.Messages, clock, settings.Watcher, log, mentions, files);
-        var reader = new RoomReader(cache.Rooms, cache.Messages, tail, clock, settings.Watcher);
+        // SPEC §6, §11: the same walk the watcher uses, spent here on demand and bounded by
+        // reader_max_pages — a question about last month has to be answerable (docs/bugs/13).
+        var walk = new HistoryWalk(server, cache.Rooms, log, mentions, files);
+        var reader = new RoomReader(
+            cache.Rooms, cache.Messages, tail, clock, settings.Watcher, walk);
 
         // SPEC §11, «объявленное обязано работать»: list_runs, get_run and retry_run are
         // registered on both surfaces, so the runs store has to be here — a core assembled

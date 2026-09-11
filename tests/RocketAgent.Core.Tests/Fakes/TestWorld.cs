@@ -54,6 +54,7 @@ internal sealed class TestWorld
 
     private TailSync? _tail;
     private Backfiller? _backfill;
+    private HistoryWalk? _walk;
     private WatcherTick? _watcher;
     private RoomReader? _reader;
     private RoomNames? _names;
@@ -143,8 +144,11 @@ internal sealed class TestWorld
     public TailSync Tail =>
         _tail ??= new TailSync(Server, Rooms, Messages, Clock, Settings, Log, Mentions, FileSync);
 
+    /// <summary>One page backwards — shared by the watcher's budget and the reader's (SPEC §6).</summary>
+    public HistoryWalk Walk => _walk ??= new HistoryWalk(Server, Rooms, Log, Mentions, FileSync);
+
     public Backfiller Backfill =>
-        _backfill ??= new Backfiller(Server, Rooms, Messages, Failures, Clock, Settings, Log, Mentions, FileSync);
+        _backfill ??= new Backfiller(Server, Rooms, Messages, Failures, Clock, Settings, Log, Walk);
 
     /// <summary>
     /// SPEC §9, step 7: the tick queues the tail's personal messages, so it is assembled around
@@ -161,7 +165,7 @@ internal sealed class TestWorld
     public RoomNames Names => _names ??= new RoomNames(Server, Rooms);
 
     public RoomReader Reader =>
-        _reader ??= new RoomReader(Rooms, Messages, Tail, Clock, Settings);
+        _reader ??= new RoomReader(Rooms, Messages, Tail, Clock, Settings, Walk);
 
     /// <summary>
     /// The one core of SPEC §11 — the read operations both surfaces are built on. Cached like

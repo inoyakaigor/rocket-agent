@@ -119,6 +119,24 @@ public sealed record WatcherSettings
     /// written into <c>settings.ini</c> by <c>install</c>, so the difference is only ever visible
     /// in a file assembled by hand.
     /// </summary>
+    /// <summary>
+    /// <c>reader_max_pages</c> — how many pages of history one reader operation may fetch when
+    /// the range asked for reaches further back than the cache goes (SPEC §6, §11).
+    ///
+    /// Not <c>backfill_pages</c>, and the difference is who waits. The watcher's budget is per
+    /// tick, spent in the background, and deliberately below human pace — nobody is waiting for
+    /// it. Here a person asked a question and is holding still until it is answered, so the same
+    /// number would be absurd; but «столько, сколько понадобится» is a hundred requests over one
+    /// remark in a chat.
+    ///
+    /// Five is an estimate anchored on a measurement, not a measurement. The official client
+    /// asks for 50 messages per scroll (<c>method.call/loadHistory</c>); ours asks for 200 at a
+    /// time, which is gentler — one request instead of four. So five pages is a thousand
+    /// messages, about twenty scroll gestures of the real client, which is generous next to what
+    /// anybody pages through by hand.
+    /// </summary>
+    public int ReaderMaxPages { get; init; } = 5;
+
     public bool ExperimentalAutoTriage { get; init; } =
 #if DEBUG
         true;

@@ -15,20 +15,10 @@ public sealed class Backfiller
     private readonly ILogSink _log;
 
     /// <summary>
-    /// SPEC §9: the mark is computed on every write path, the walk included. A history row left
-    /// at <c>mentions_me = 0</c> on a real mention would be a lie in the column that nothing
-    /// surfaces. The same instance as the tail's, so <c>teams.list</c> stays at one request an
-    /// hour (SPEC §5). Computing is not notifying: toasts and the classification queue are
-    /// steps 5–7 and run only over the tail's new messages.
+    /// The page itself (SPEC §6). Shared with the reader, which walks the same way on demand —
+    /// what differs here is only the budget and the rotation between rooms (SPEC §9, §11).
     /// </summary>
-    private readonly MentionsMe _mentions;
-
-    /// <summary>
-    /// SPEC §8, §9 step 6: attachments are registered on every write path, and downloaded only
-    /// where the message concerns the user. One shared instance with the other writer, for the
-    /// same reason as the mark above.
-    /// </summary>
-    private readonly FileSync _files;
+    private readonly HistoryWalk _walk;
 
     public Backfiller(
         IRocketServer server,
@@ -38,8 +28,7 @@ public sealed class Backfiller
         IClock clock,
         WatcherSettings settings,
         ILogSink log,
-        MentionsMe mentions,
-        FileSync files)
+        HistoryWalk walk)
     {
         _server = server;
         _rooms = rooms;
@@ -48,8 +37,7 @@ public sealed class Backfiller
         _clock = clock;
         _settings = settings;
         _log = log;
-        _mentions = mentions;
-        _files = files;
+        _walk = walk;
     }
 
     /// <summary>
@@ -69,7 +57,7 @@ public sealed class Backfiller
 
             try
             {
-                await WalkOnePageAsync(room, cancellationToken);
+                await _walk.OnePageAsync(room, cancellationToken);
                 _failures.RoomSucceeded(room.Id);
             }
             catch (Exception failure) when (!cancellationToken.IsCancellationRequested)
@@ -100,46 +88,5 @@ public sealed class Backfiller
             .ThenByDescending(r => r.SyncedFrom)
             .FirstOrDefault();
 
-    /// <summary>
-    /// One page: <c>*.history?roomId=&amp;latest=&lt;synced_from&gt;&amp;count=200&amp;showThreadMessages=true</c>.
-    /// <c>checked_at</c> is deliberately not touched — it marks how fresh the tail is (SPEC §6),
-    /// and the walk does not read the tail.
-    /// </summary>
-    private async Task WalkOnePageAsync(Room room, CancellationToken cancellationToken)
-    {
-        var page = await _server.GetHistoryAsync(
-            room.Id,
-            room.Kind,
-            room.SyncedFrom,
-            RocketLimits.HistoryPageCount,
-            cancellationToken);
 
-        foreach (var message in page.Messages)
-        {
-            var row = await _mentions.UpsertAsync(message, room, cancellationToken);
-
-            // SPEC §8: the walk registers attachments too — a history row whose file was
-            // never even listed is a gap nothing surfaces.
-            await _files.WriteAsync(row, cancellationToken);
-        }
-
-        // SPEC §12.2: the page arrives newest first, so the new lower bound of coverage is the
-        // ts of its last element. An empty page moves no boundary.
-        var syncedFrom = page.Messages.Count == 0 ? room.SyncedFrom : page.Messages[^1].Ts;
-
-        // SPEC §6, §12.3: there is no total and no next-page flag — a short page is the only
-        // end-of-history signal. For 'recent' the stop is counted in walk pages, and with
-        // recent_depth == count == 200 that is exactly one page, whatever the cache holds.
-        var done = page.Messages.Count < RocketLimits.HistoryPageCount || room.Depth == RoomDepth.Recent;
-
-        _rooms.Save(room with { SyncedFrom = syncedFrom, BackfillDone = done });
-
-        if (done)
-        {
-            _log.Write(LogLevel.Info, $"room {room.Id} backfill closed at {Describe(syncedFrom)}");
-        }
-    }
-
-    private static string Describe(DateTimeOffset? value) =>
-        value is null ? "-" : RocketTime.ToIso(value.Value);
 }

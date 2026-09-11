@@ -185,6 +185,7 @@ public sealed class WatcherHostSettingsTests : IDisposable
             message_max_chars = 4000
             notify_max_age_minutes   = 15
             queue_max_age_hours      = 3
+            reader_max_pages         = 2
             silence_minutes       = 7
             experimental_auto_triage = false
             """,
@@ -192,6 +193,7 @@ public sealed class WatcherHostSettingsTests : IDisposable
 
         Assert.Equal(15, settings.NotifyMaxAgeMinutes);
         Assert.Equal(3, settings.QueueMaxAgeHours);
+        Assert.Equal(2, settings.ReaderMaxPages);
         Assert.Equal(7, settings.SilenceMinutes);
         Assert.False(settings.ExperimentalAutoTriage);
     }
@@ -208,6 +210,7 @@ public sealed class WatcherHostSettingsTests : IDisposable
 
         Assert.Equal(declared.NotifyMaxAgeMinutes, settings.NotifyMaxAgeMinutes);
         Assert.Equal(declared.QueueMaxAgeHours, settings.QueueMaxAgeHours);
+        Assert.Equal(declared.ReaderMaxPages, settings.ReaderMaxPages);
         Assert.Equal(declared.SilenceMinutes, settings.SilenceMinutes);
         Assert.Equal(declared.ExperimentalAutoTriage, settings.ExperimentalAutoTriage);
     }

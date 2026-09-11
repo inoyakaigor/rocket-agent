@@ -364,7 +364,9 @@ public sealed class ReadOperations
         int limit,
         CancellationToken cancellationToken = default)
     {
-        var room = RoomLookup.Find(_rooms, roomId) ?? throw new UnknownRoomException(roomId);
+        // SPEC §5, §6: a room the cache has never heard of is asked about rather than refused
+        // (docs/bugs/13). One implementation, in the read path, so both entry points agree.
+        var room = await _reader.RequireAsync(roomId, cancellationToken);
         roomId = room.Id;
 
         // SPEC §6: only the tail is ever fetched, so a range that ends inside what the cache

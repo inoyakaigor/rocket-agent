@@ -149,8 +149,11 @@ public static class Program
         // SPEC §6, §11: the same walk the watcher uses, spent here on demand and bounded by
         // reader_max_pages — a question about last month has to be answerable (docs/bugs/13).
         var walk = new HistoryWalk(server, cache.Rooms, log, mentions, files);
+        // SPEC §5: rooms.get plus subscriptions.get, so a room the watcher has never seen can
+        // still be opened by the name a person knows it by (docs/bugs/13).
+        var names = new RoomNames(server, cache.Rooms);
         var reader = new RoomReader(
-            cache.Rooms, cache.Messages, tail, clock, settings.Watcher, walk);
+            cache.Rooms, cache.Messages, tail, clock, settings.Watcher, walk, server, names);
 
         // SPEC §11, «объявленное обязано работать»: list_runs, get_run and retry_run are
         // registered on both surfaces, so the runs store has to be here — a core assembled

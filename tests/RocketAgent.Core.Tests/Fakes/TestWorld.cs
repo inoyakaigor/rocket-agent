@@ -165,7 +165,7 @@ internal sealed class TestWorld
     public RoomNames Names => _names ??= new RoomNames(Server, Rooms);
 
     public RoomReader Reader =>
-        _reader ??= new RoomReader(Rooms, Messages, Tail, Clock, Settings, Walk);
+        _reader ??= new RoomReader(Rooms, Messages, Tail, Clock, Settings, Walk, Server, Names);
 
     /// <summary>
     /// The one core of SPEC §11 — the read operations both surfaces are built on. Cached like

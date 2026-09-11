@@ -39,6 +39,11 @@ public sealed record ReaderSettings
                 OutputMaxChars = Number(values, "watcher.output_max_chars", defaults.OutputMaxChars),
                 MessageMaxChars = Number(values, "watcher.message_max_chars", defaults.MessageMaxChars),
 
+                // SPEC §6, §11: how far back one operation may dig when the range asked for
+                // begins below coverage (docs/bugs/13). The reader's key, not the watcher's —
+                // it is the process with a person waiting at the other end.
+                ReaderMaxPages = Number(values, "watcher.reader_max_pages", defaults.ReaderMaxPages),
+
                 // SPEC §9: the reader marks messages too, on the tail it catches up, so it has
                 // to read the same blacklist — otherwise the mark on one row would depend on
                 // which of the two processes happened to write it.

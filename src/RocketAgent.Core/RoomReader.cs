@@ -10,6 +10,8 @@ public sealed class RoomReader
     private readonly IMessageStore _messages;
     private readonly TailSync _tail;
     private readonly HistoryWalk _walk;
+    private readonly IRocketServer _server;
+    private readonly RoomNames _names;
     private readonly IClock _clock;
     private readonly WatcherSettings _settings;
 
@@ -19,12 +21,16 @@ public sealed class RoomReader
         TailSync tail,
         IClock clock,
         WatcherSettings settings,
-        HistoryWalk walk)
+        HistoryWalk walk,
+        IRocketServer server,
+        RoomNames names)
     {
         _rooms = rooms;
         _messages = messages;
         _tail = tail;
         _walk = walk;
+        _server = server;
+        _names = names;
         _clock = clock;
         _settings = settings;
     }
@@ -40,15 +46,7 @@ public sealed class RoomReader
         int limit,
         CancellationToken cancellationToken = default)
     {
-        var room = RoomLookup.Find(_rooms, roomId);
-        if (room is null)
-        {
-            // SPEC §6: the set of rooms is decided by rooms.get, which the reader may not call,
-            // so it can neither create a room nor initialise its watermarks. A refusal and never
-            // an empty transcript, which would read as "nobody wrote there".
-            throw new UnknownRoomException(roomId);
-        }
-
+        var room = await RequireAsync(roomId, cancellationToken);
         roomId = room.Id;
         var source = await CatchUpAsync(room, cancellationToken)
             ? TranscriptSource.Server
@@ -72,6 +70,51 @@ public sealed class RoomReader
             CoverageFrom = room.SyncedFrom,
             CoverageTo = cached.Count == 0 ? null : cached[^1].Ts,
         };
+    }
+
+    /// <summary>
+    /// The room this name or id refers to, asking the server about it when the cache has never
+    /// heard of it (SPEC §5, §6, docs/bugs/13).
+    ///
+    /// <c>rooms.get</c> used to be marked watcher-only, and the consequence was concrete: a room
+    /// the watcher had never seen could not be read from Claude Desktop at all — not because the
+    /// user lacks access to it, but because our own table had no row. In the user's model the
+    /// database is a cache, and a cache miss means one more request, not a refusal.
+    ///
+    /// The whole list is asked for, without <c>updatedSince</c>, because that is the only way to
+    /// learn about a room nobody told us about — and once, since the room is registered
+    /// afterwards. Names come with it: <c>rooms.get</c> gives a direct message neither
+    /// <c>name</c> nor <c>fname</c> (SPEC §12.13), so a room written from it alone would be
+    /// stored under its id and stay unfindable by the only name a person knows.
+    ///
+    /// Still a refusal when the server does not list it either — that is a room the user has no
+    /// access to, and an empty transcript would read as "nobody wrote there".
+    /// </summary>
+    public async Task<Room> RequireAsync(string roomId, CancellationToken cancellationToken = default)
+    {
+        if (RoomLookup.Find(_rooms, roomId) is { } known)
+        {
+            return known;
+        }
+
+        await _names.RefreshAsync(cancellationToken);
+        var listed = await _server.GetRoomsAsync(null, cancellationToken);
+
+        foreach (var raw in listed.Update)
+        {
+            var info = _names.Named(raw);
+
+            // SPEC §9: a room with an unknown t is not written at all — its history endpoint
+            // cannot be guessed, so a row for it is a row nothing can be read from.
+            if (_rooms.Find(info.Id) is null && RoomKinds.TryParse(info.Kind, out _))
+            {
+                // SPEC §6: watermarks start at "now", so a freshly registered room is fit for
+                // the tail immediately and its history is dug on demand, like any other.
+                _tail.RegisterRoom(info);
+            }
+        }
+
+        return RoomLookup.Find(_rooms, roomId) ?? throw new UnknownRoomException(roomId);
     }
 
     /// <summary>

@@ -280,7 +280,10 @@ public sealed class AgentPipeline : IAgentQueue
             Category = AgentCategory.Unclassified,
             Mode = null,
             Status = RunStatus.Pending,
-            StartedAt = _clock.UtcNow,
+
+            // SPEC §4: queued now and not started — nobody has looked at the message yet, and
+            // started_at stays NULL until RunAsync begins (docs/bugs/14).
+            QueuedAt = _clock.UtcNow,
         });
     }
 
@@ -303,7 +306,9 @@ public sealed class AgentPipeline : IAgentQueue
         // SPEC §10: running is written before the call and not after it, because the whole point
         // of the two states is what a crash leaves behind — a row still saying pending must mean
         // nobody ever looked at the message.
-        var run = queued with { Status = RunStatus.Running };
+        // SPEC §4, §14: and started_at is stamped in the same breath, because this is the moment
+        // the column means. A summary sets it at its own insert — it never waits in a queue.
+        var run = queued with { Status = RunStatus.Running, StartedAt = _clock.UtcNow };
         _runs.Save(run);
 
         var message = _messages.Find(queued.SubjectId);
@@ -522,7 +527,7 @@ public sealed class AgentPipeline : IAgentQueue
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            if (run.StartedAt < border)
+            if (run.QueuedAt < border)
             {
                 Outdated(run);
                 continue;
@@ -563,7 +568,7 @@ public sealed class AgentPipeline : IAgentQueue
         Finish(
             run,
             RunStatus.Failed,
-            $"outdated: поставлен в очередь {RocketTime.ToIso(run.StartedAt)}, "
+            $"outdated: поставлен в очередь {RocketTime.ToIso(run.QueuedAt)}, "
                 + "вотчер стоял — прогон не запускался");
 
         // SPEC §2: out loud, for the same reason the crash cleanup is — a queue thrown away in
@@ -572,7 +577,7 @@ public sealed class AgentPipeline : IAgentQueue
         _log.Write(
             LogLevel.Warning,
             $"run {run.Id} over {run.SubjectId} stood in the queue since "
-            + $"{RocketTime.ToIso(run.StartedAt)} — closed as outdated, not carried out");
+            + $"{RocketTime.ToIso(run.QueuedAt)} — closed as outdated, not carried out");
     }
 
     /// <summary>
@@ -608,7 +613,7 @@ public sealed class AgentPipeline : IAgentQueue
             // the same period — the per-message arithmetic the summary exists to avoid.
             if (already.Any(run =>
                 string.Equals(run.SubjectId, room.Id, StringComparison.Ordinal)
-                && run.StartedAt >= periodStart))
+                && run.QueuedAt >= periodStart))
             {
                 continue;
             }
@@ -646,6 +651,10 @@ public sealed class AgentPipeline : IAgentQueue
                 // No pending here: the run is not queued and then picked up later, it starts in
                 // this call, and pending would say a crash left it unlooked-at (SPEC §10).
                 Status = RunStatus.Running,
+
+                // Both moments are this instant, and that is not a formality: a summary is not
+                // queued and picked up later, it runs here, so it waited for nothing (SPEC §10).
+                QueuedAt = now,
                 StartedAt = now,
             });
 

@@ -22,12 +22,19 @@ public sealed record RunListEntry
 
     public required RunStatus Status { get; init; }
 
-    /// <summary>
-    /// When it ended, or <c>null</c> while it has not. Deliberately not <c>started_at</c>: that
-    /// column is stamped when the run is queued rather than when it starts, so it reads as hours
-    /// of work that were hours of waiting (see <c>docs/bugs/14</c>).
-    /// </summary>
+    /// <summary>When it ended, or <c>null</c> while it has not.</summary>
     public DateTimeOffset? FinishedAt { get; init; }
+
+    /// <summary>
+    /// How long it actually ran, or <c>null</c> when it has not finished or predates the column
+    /// (<c>docs/bugs/14</c>).
+    ///
+    /// This used to be unanswerable. The table carried one moment named <c>started_at</c> that
+    /// was stamped at queueing, so the arithmetic against <c>finished_at</c> gave "25 minutes on
+    /// average, 52 at worst" where the log said 15 to 28 seconds — the queue is drained one run
+    /// at a time and the difference was the wait of everything in front.
+    /// </summary>
+    public TimeSpan? Duration { get; init; }
 
     /// <summary>The room as the human knows it, or <c>null</c> when the subject is not in the cache.</summary>
     public string? Room { get; init; }

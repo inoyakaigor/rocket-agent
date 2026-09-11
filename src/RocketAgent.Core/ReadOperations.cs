@@ -89,14 +89,17 @@ public sealed class ReadOperations
     /// <c>list_runs(since?, category?, status?)</c> — the results of the watcher's work, and the
     /// digest itself: SPEC §11 makes <c>list_runs(category='digest', since=…)</c> the whole
     /// delivery mechanism, so there is no second one to build. Every filter is optional and they
-    /// narrow together; the lines come back oldest first, as <c>idx_runs_started</c> orders them.
+    /// narrow together; the lines come back oldest first, as <c>idx_runs_queued</c> orders them.
     /// </summary>
     public IReadOnlyList<RunListEntry> ListRuns(
         DateTimeOffset? since = null,
         string? category = null,
         RunStatus? status = null) =>
         Runs().All()
-            .Where(run => since is null || run.StartedAt >= since)
+            // Against queued_at and not started_at: `since` narrows the list to what came up
+            // after a moment, and a run that is still pending came up without ever starting
+            // (SPEC §4, §11).
+            .Where(run => since is null || run.QueuedAt >= since)
             .Where(run => category is null || string.Equals(run.Category, category, StringComparison.Ordinal))
             .Where(run => status is null || run.Status == status)
             .Select(Readable)
@@ -129,6 +132,7 @@ public sealed class ReadOperations
             Mode = run.Mode,
             Status = run.Status,
             FinishedAt = run.FinishedAt,
+            Duration = run.Duration,
             Room = room?.Fname ?? room?.Name,
             Author = message?.Author,
             Gist = FirstLine(message?.Text),
@@ -214,7 +218,10 @@ public sealed class ReadOperations
             Category = AgentCategory.Unclassified,
             Mode = null,
             Status = RunStatus.Pending,
-            StartedAt = Clock().UtcNow,
+
+            // Queued now, started by the watcher later — and this freshness is what keeps a
+            // retried run out of the stale-queue threshold of §10.
+            QueuedAt = Clock().UtcNow,
         });
 
         return new RunRetryResult

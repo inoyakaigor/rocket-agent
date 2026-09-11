@@ -89,8 +89,8 @@ public sealed class SchemaOwnershipTests
         Assert.Equal(
             new[]
             {
-                "id", "subject_id", "category", "mode", "status", "report", "started_at",
-                "finished_at",
+                "id", "subject_id", "category", "mode", "status", "report", "queued_at",
+                "started_at", "finished_at",
             },
             temp.Columns("agent_runs"));
     }
@@ -105,7 +105,7 @@ public sealed class SchemaOwnershipTests
             "SELECT name FROM sqlite_master WHERE type = 'index' AND name NOT LIKE 'sqlite_%' ORDER BY name");
 
         Assert.Equal(
-            new[] { "idx_messages_room_ts", "idx_messages_tmid", "idx_runs_started" },
+            new[] { "idx_messages_room_ts", "idx_messages_tmid", "idx_runs_queued" },
             indexes);
     }
 

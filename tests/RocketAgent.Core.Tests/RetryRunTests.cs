@@ -285,7 +285,7 @@ public sealed class RetryRunTests
         Mode = "execute",
         Status = status,
         Report = "executor: разрешение не выдано",
-        StartedAt = TestWorld.Now.AddMinutes(-19),
+        QueuedAt = TestWorld.Now.AddMinutes(-19),
         FinishedAt = status is RunStatus.Failed ? TestWorld.Now.AddMinutes(-18) : null,
     };
 }

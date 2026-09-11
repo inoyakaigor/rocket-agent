@@ -5,14 +5,14 @@ namespace RocketAgent.Core;
 
 /// <summary>
 /// The <c>agent_runs</c> table of SPEC §4. Timestamps go in through
-/// <see cref="RocketTime.Format"/> like everywhere else — <c>idx_runs_started</c> orders on the
+/// <see cref="RocketTime.Format"/> like everywhere else — <c>idx_runs_queued</c> orders on the
 /// string, and one row written in another shape would sort into the wrong place silently.
 /// </summary>
 public sealed class SqliteRunStore : IRunStore
 {
     /// <summary>Without <c>id</c>: the column is assigned by the table, never by the caller.</summary>
     private const string Writable =
-        "subject_id, category, mode, status, report, started_at, finished_at";
+        "subject_id, category, mode, status, report, queued_at, started_at, finished_at";
 
     private const string Columns = $"id, {Writable}";
 
@@ -30,7 +30,7 @@ public sealed class SqliteRunStore : IRunStore
         command.CommandText =
             $"""
             INSERT INTO agent_runs ({Writable})
-            VALUES (@subjectId, @category, @mode, @status, @report, @startedAt, @finishedAt)
+            VALUES (@subjectId, @category, @mode, @status, @report, @queuedAt, @startedAt, @finishedAt)
             RETURNING id
             """;
 
@@ -53,6 +53,7 @@ public sealed class SqliteRunStore : IRunStore
                    mode = @mode,
                    status = @status,
                    report = @report,
+                   queued_at = @queuedAt,
                    started_at = @startedAt,
                    finished_at = @finishedAt
              WHERE id = @id
@@ -74,14 +75,14 @@ public sealed class SqliteRunStore : IRunStore
     }
 
     /// <summary>
-    /// Oldest first, and <c>id</c> after <c>started_at</c>: two runs queued inside the same tick
+    /// Oldest first, and <c>id</c> after <c>queued_at</c>: two runs queued inside the same tick
     /// share the instant to the millisecond, and without the tiebreak their order would be
     /// whatever the query planner felt like.
     /// </summary>
     public IReadOnlyList<AgentRun> All()
     {
         using var command = _connection.CreateCommand();
-        command.CommandText = $"SELECT {Columns} FROM agent_runs ORDER BY started_at, id";
+        command.CommandText = $"SELECT {Columns} FROM agent_runs ORDER BY queued_at, id";
 
         var runs = new List<AgentRun>();
         using var reader = command.ExecuteReader();
@@ -105,7 +106,10 @@ public sealed class SqliteRunStore : IRunStore
         command.Parameters.AddWithValue("@mode", (object?)run.Mode ?? DBNull.Value);
         command.Parameters.AddWithValue("@status", StatusToText(run.Status));
         command.Parameters.AddWithValue("@report", (object?)run.Report ?? DBNull.Value);
-        command.Parameters.AddWithValue("@startedAt", RocketTime.ToIso(run.StartedAt));
+        command.Parameters.AddWithValue("@queuedAt", RocketTime.ToIso(run.QueuedAt));
+        command.Parameters.AddWithValue(
+            "@startedAt",
+            run.StartedAt is null ? DBNull.Value : RocketTime.ToIso(run.StartedAt.Value));
         command.Parameters.AddWithValue(
             "@finishedAt",
             run.FinishedAt is null ? DBNull.Value : RocketTime.ToIso(run.FinishedAt.Value));
@@ -119,8 +123,9 @@ public sealed class SqliteRunStore : IRunStore
         Mode = reader.IsDBNull(3) ? null : reader.GetString(3),
         Status = StatusFromText(reader.GetString(4)),
         Report = reader.IsDBNull(5) ? null : reader.GetString(5),
-        StartedAt = RocketTime.ParseIso(reader.GetString(6)),
-        FinishedAt = reader.IsDBNull(7) ? null : RocketTime.ParseIso(reader.GetString(7)),
+        QueuedAt = RocketTime.ParseIso(reader.GetString(6)),
+        StartedAt = reader.IsDBNull(7) ? null : RocketTime.ParseIso(reader.GetString(7)),
+        FinishedAt = reader.IsDBNull(8) ? null : RocketTime.ParseIso(reader.GetString(8)),
     };
 
     /// <summary>

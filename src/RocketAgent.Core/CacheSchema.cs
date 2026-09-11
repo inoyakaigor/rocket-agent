@@ -15,7 +15,7 @@ public static class CacheSchema
     /// <c>PRAGMA user_version</c> rather than a fifth table: SPEC §4 allows no column that is
     /// not needed right now, and SQLite already carries this one field for free.
     /// </summary>
-    public const int Version = 1;
+    public const int Version = 2;
 
     /// <summary>
     /// SPEC §4 verbatim. <c>IF NOT EXISTS</c> everywhere, because starting the watcher over an
@@ -76,10 +76,32 @@ public static class CacheSchema
           mode        TEXT,                          -- NULL for 'unclassified'
           status      TEXT NOT NULL,
           report      TEXT,
-          started_at  TEXT NOT NULL,
+          -- SPEC §4, §10, §14: two moments and not one. queued_at is when the row was written,
+          -- started_at when the classifier actually began; the queue is drained one run at a
+          -- time, so the gap between them is the wait and belongs to nobody's duration. One
+          -- column called started_at holding the first of the two made the database answer
+          -- "25 minutes average" where the log said 15 to 28 seconds.
+          queued_at   TEXT NOT NULL,
+          started_at  TEXT,                          -- NULL while the run is still pending
           finished_at TEXT
         );
-        CREATE INDEX IF NOT EXISTS idx_runs_started ON agent_runs(started_at);
+        CREATE INDEX IF NOT EXISTS idx_runs_queued ON agent_runs(queued_at);
+        """;
+
+    /// <summary>
+    /// From version 1 to 2: <c>started_at</c> held the queueing moment, so it is renamed to what
+    /// it always was and a real <c>started_at</c> is added beside it (docs/bugs/14).
+    ///
+    /// Existing rows get no <c>started_at</c> — <c>NULL</c>, not a guess. The moment was never
+    /// recorded, and filling it from <c>queued_at</c> would manufacture exactly the number this
+    /// change exists to stop reporting.
+    /// </summary>
+    private const string ToVersion2 =
+        """
+        ALTER TABLE agent_runs RENAME COLUMN started_at TO queued_at;
+        ALTER TABLE agent_runs ADD COLUMN started_at TEXT;
+        DROP INDEX IF EXISTS idx_runs_started;
+        CREATE INDEX IF NOT EXISTS idx_runs_queued ON agent_runs(queued_at);
         """;
 
     /// <summary>The four tables of SPEC §4 — and nothing else.</summary>
@@ -87,14 +109,19 @@ public static class CacheSchema
 
     /// <summary>The indexes declared in SPEC §4.</summary>
     public static IReadOnlyList<string> Indexes { get; } =
-        ["idx_messages_room_ts", "idx_messages_tmid", "idx_runs_started"];
+        ["idx_messages_room_ts", "idx_messages_tmid", "idx_runs_queued"];
 
     /// <summary>
-    /// Creates the tables and indexes and stamps <see cref="Version"/>. Watcher only —
-    /// <c>rocket-reader</c> never creates and never migrates (SPEC §1).
+    /// Creates the tables and indexes, brings an older file up to date, and stamps
+    /// <see cref="Version"/>. Watcher only — <c>rocket-reader</c> never creates and never
+    /// migrates (SPEC §1), which is the whole reason the step lives here and not at both ends.
     /// </summary>
     public static void Apply(SqliteConnection connection)
     {
+        // Before the DDL, not after: `CREATE TABLE IF NOT EXISTS` would leave an existing
+        // agent_runs untouched and the DDL's own shape would then disagree with the file.
+        Migrate(connection);
+
         using var tables = connection.CreateCommand();
         tables.CommandText = Ddl;
         tables.ExecuteNonQuery();
@@ -104,6 +131,43 @@ public static class CacheSchema
         using var stamp = connection.CreateCommand();
         stamp.CommandText = $"PRAGMA user_version = {Version.ToString(CultureInfo.InvariantCulture)}";
         stamp.ExecuteNonQuery();
+    }
+
+    /// <summary>
+    /// Brings a file stamped with an earlier version up to <see cref="Version"/>. A file nobody
+    /// stamped is version <c>0</c> and needs nothing: either it is empty and the DDL below
+    /// creates the current shape, or it predates the stamp entirely, which never shipped.
+    ///
+    /// Each step runs inside a transaction of its own, so a file is either fully migrated or
+    /// untouched — a half-renamed <c>agent_runs</c> is a file neither build can open.
+    /// </summary>
+    private static void Migrate(SqliteConnection connection)
+    {
+        var version = ReadVersion(connection);
+
+        // A future file is left alone and not downgraded: the newer build that wrote it knows
+        // things this one does not, and OpenForReader refuses it by version anyway.
+        if (version is 0 || version >= Version)
+        {
+            return;
+        }
+
+        if (version < 2)
+        {
+            Step(connection, ToVersion2);
+        }
+    }
+
+    private static void Step(SqliteConnection connection, string sql)
+    {
+        using var transaction = connection.BeginTransaction();
+        using var command = connection.CreateCommand();
+
+        command.Transaction = transaction;
+        command.CommandText = sql;
+        command.ExecuteNonQuery();
+
+        transaction.Commit();
     }
 
     /// <summary>Reads the stamped version back, <c>0</c> on a database nobody stamped.</summary>

@@ -123,7 +123,7 @@ public sealed class ReadableRunsTests
         Category = "question",
         Mode = "ask",
         Status = RunStatus.WaitingUser,
-        StartedAt = new DateTimeOffset(2026, 8, 15, 15, 0, 0, TimeSpan.Zero),
+        QueuedAt = new DateTimeOffset(2026, 8, 15, 15, 0, 0, TimeSpan.Zero),
         FinishedAt = new DateTimeOffset(2026, 8, 15, 16, 11, 0, TimeSpan.Zero),
     };
 }

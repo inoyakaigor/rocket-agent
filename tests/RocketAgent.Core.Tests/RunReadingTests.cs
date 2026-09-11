@@ -32,10 +32,11 @@ public sealed class RunReadingTests
             .Select(entry => entry.Id)
             .ToHashSet();
 
-        // The filter is on started_at, which the readable line no longer carries — it is queue
-        // time and misleads (docs/bugs/14). Checked against the store instead, which still has it.
+        // The filter is on queued_at, which the readable line does not carry: it is when the
+        // subject entered the queue, not how long the run took (docs/bugs/14). Checked against
+        // the store instead, which has both moments.
         Assert.DoesNotContain(
-            world.Runs.All().Where(run => run.StartedAt < TestWorld.Now.AddHours(-2)),
+            world.Runs.All().Where(run => run.QueuedAt < TestWorld.Now.AddHours(-2)),
             run => kept.Contains(run.Id));
     }
 
@@ -181,6 +182,7 @@ public sealed class RunReadingTests
             Mode = mode,
             Status = status,
             Report = $"отчёт прогона {messageId}",
+            QueuedAt = startedAt,
             StartedAt = startedAt,
             FinishedAt = startedAt.AddSeconds(41),
         };

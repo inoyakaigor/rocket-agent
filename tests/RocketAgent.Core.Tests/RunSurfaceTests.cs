@@ -257,6 +257,7 @@ public sealed class RunSurfaceTests
             Mode = mode,
             Status = status,
             Report = $"отчёт прогона {messageId}",
+            QueuedAt = startedAt,
             StartedAt = startedAt,
             FinishedAt = startedAt.AddSeconds(41),
         };

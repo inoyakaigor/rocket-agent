@@ -74,13 +74,14 @@ public static class OutputFormat
     /// the author and the first line of what was written rather than a subject id (SPEC §11).
     /// The id column stays: <c>get_run</c> is asked with it.
     ///
-    /// One moment and not two. <c>started_at</c> is stamped when the run is queued, so a column
-    /// for it reads as hours of work that were hours of waiting (docs/bugs/14); what a person
-    /// wants to know is when it ended.
+    /// When it ended and how long it took, rather than two absolute instants. The pair
+    /// <c>queued_at</c>/<c>started_at</c> exists in the table (SPEC §4), but a person asking for
+    /// the list wants «когда закончилось» and «сколько шло» — and the second of those was the
+    /// question the schema could not answer at all until docs/bugs/14.
     /// </summary>
     public static string Runs(IReadOnlyList<RunListEntry> runs, WatcherSettings settings) =>
         Table(
-            ["id", "status", "category", "room", "author", "finished_at", "gist"],
+            ["id", "status", "category", "room", "author", "finished_at", "took", "gist"],
             runs.Select(run => new[]
             {
                 run.Id.ToString(CultureInfo.InvariantCulture),
@@ -89,9 +90,25 @@ public static class OutputFormat
                 run.Room ?? Absent,
                 run.Author ?? Absent,
                 Moment(run.FinishedAt),
+                Took(run.Duration),
                 run.Gist ?? Absent,
             }),
             settings);
+
+    /// <summary>
+    /// A duration as a person reads it, and never as a clock: seconds up to a minute, then
+    /// minutes. Runs measured on the live workspace take 15 to 28 seconds, so <c>00:00:19</c>
+    /// would spend six characters saying the two that matter.
+    /// </summary>
+    private static string Took(TimeSpan? duration) => duration switch
+    {
+        null => Absent,
+        { TotalMinutes: < 1 } value =>
+            $"{value.TotalSeconds.ToString("0", CultureInfo.InvariantCulture)}s",
+        { TotalHours: < 1 } value =>
+            $"{value.TotalMinutes.ToString("0.#", CultureInfo.InvariantCulture)}m",
+        var value => $"{value.Value.TotalHours.ToString("0.#", CultureInfo.InvariantCulture)}h",
+    };
 
     /// <summary>
     /// One room as a transcript: a header with freshness and coverage, then a metadata line and

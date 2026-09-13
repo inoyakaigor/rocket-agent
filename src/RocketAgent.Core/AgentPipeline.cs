@@ -115,6 +115,16 @@ public sealed class AgentPipeline : IAgentQueue
     public IReadOnlyList<AgentRun> EnqueueSettled()
     {
         var settled = _clock.UtcNow.AddMinutes(-_watcher.SilenceMinutes);
+
+        // The other end of the window, and it is not optional (docs/bugs/18). "Settled" on its
+        // own is true of every conversation that ever happened — a thread that went quiet in
+        // January is quiet by any measure. On the first live tick that queued 139 runs, 103 of
+        // them over messages older than August.
+        //
+        // The bound is the one the arrival path already uses: too old to interrupt somebody
+        // about is too old to pay for (SPEC §3, §9). So a conversation is queued for exactly the
+        // span between "quiet long enough to be over" and "recent enough to matter".
+        var fresh = _clock.UtcNow.AddMinutes(-_watcher.NotifyMaxAgeMinutes);
         var queued = new List<AgentRun>();
 
         // A thread is a conversation of its own, in a room of any kind, and it is the more
@@ -127,7 +137,8 @@ public sealed class AgentPipeline : IAgentQueue
         //
         // The row the store hands back is the thread's newest message, so its ts is when the
         // thread last moved; nothing else has to be asked.
-        foreach (var reply in _messages.LatestPersonalThreadReplies().Where(m => m.Ts <= settled))
+        foreach (var reply in _messages.LatestPersonalThreadReplies()
+            .Where(message => message.Ts <= settled && message.Ts >= fresh))
         {
             Take(reply, queued);
         }
@@ -137,8 +148,9 @@ public sealed class AgentPipeline : IAgentQueue
             var plain = Plain(room.Id);
 
             // Still being written in — the exchange is not over, and half a request is a request
-            // there is nothing to decide about.
-            if (plain.Count == 0 || plain[^1].Ts > settled)
+            // there is nothing to decide about. Or long over: an archived personal chat is quiet
+            // by every measure, and it is not news.
+            if (plain.Count == 0 || plain[^1].Ts > settled || plain[^1].Ts < fresh)
             {
                 continue;
             }

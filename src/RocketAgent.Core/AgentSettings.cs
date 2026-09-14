@@ -43,6 +43,23 @@ public sealed record AgentSettings
     public int TimeoutMinutes { get; init; } = 30;
 
     /// <summary>
+    /// <c>[agent] working_dir</c> — the directory both steps of SPEC §10 are started in, and the
+    /// user's home folder by default.
+    ///
+    /// It used to be inherited from the watcher, which means it was wherever the watcher happened
+    /// to be launched from — a build output folder when started by hand, <c>system32</c> under a
+    /// Scheduled Task. Neither is a place to run an agent in: what it sees around it is part of
+    /// its input, and "whatever the parent's shell had open" is not a decision anybody made.
+    ///
+    /// Home is the default because it is the one directory that exists on all three platforms,
+    /// belongs to the user, and holds nothing in particular — the agent reads what it is told to
+    /// read. Pointing this at the project a message is about is the eventual aim (docs/bugs/05),
+    /// and a key is what makes that a change of one line rather than of the code.
+    /// </summary>
+    public string WorkingDirectory { get; init; } =
+        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+
+    /// <summary>
     /// The command step 2 is started with for this category: <see cref="Executor"/> plus that
     /// category's <see cref="AgentCategory.ExecutorArgs"/> (SPEC §10).
     ///
@@ -83,6 +100,7 @@ public sealed record AgentSettings
             // before the key did, and refusing to start over a missing ceiling would be
             // backwards (SPEC §3).
             TimeoutMinutes = Minutes(agent, "timeout_minutes"),
+            WorkingDirectory = Directory(agent, "working_dir"),
             Categories = sections
                 .Where(section => section.Name.StartsWith(CategoryPrefix, StringComparison.OrdinalIgnoreCase))
                 .Select(section => Category(section.Name[CategoryPrefix.Length..], section.Values))
@@ -95,6 +113,41 @@ public sealed record AgentSettings
     /// that is not a positive number is a refusal and never a silent fallback: a mistyped
     /// ceiling that quietly became thirty minutes is a ceiling nobody would notice was wrong.
     /// </summary>
+    /// <summary>
+    /// A directory from the <c>[agent]</c> section, the default when the key is absent, and a
+    /// refusal when it names a folder that is not there (SPEC §3).
+    ///
+    /// Environment variables in the value are expanded, so the file can say
+    /// <c>%USERPROFILE%</c> on Windows and stay readable. A path that does not exist is a
+    /// refusal and not a quiet fallback to home: the agent would then run somewhere the file
+    /// does not mention, which is the failure this key exists to end.
+    /// </summary>
+    private static string Directory(IReadOnlyDictionary<string, string> agent, string key)
+    {
+        if (!agent.TryGetValue(key, out var value) || value.Length == 0)
+        {
+            return Fallback.WorkingDirectory;
+        }
+
+        var path = Environment.ExpandEnvironmentVariables(value);
+
+        return System.IO.Directory.Exists(path)
+            ? path
+            : throw new CacheUnavailableException(
+                $"settings.ini has an '[agent] {key}' that is not a directory: '{path}' (SPEC §3)");
+    }
+
+    /// <summary>
+    /// The defaults this record declares, so an optional key falls back on the same value the
+    /// property does and the two cannot drift apart.
+    /// </summary>
+    private static AgentSettings Fallback { get; } = new()
+    {
+        Classifier = string.Empty,
+        Executor = string.Empty,
+        Categories = [],
+    };
+
     private static int Minutes(IReadOnlyDictionary<string, string> agent, string key)
     {
         if (!agent.TryGetValue(key, out var value))

@@ -25,15 +25,26 @@ public sealed class ProcessAgentRunner : IAgentRunner
     private readonly TimeSpan _timeout;
 
     /// <summary>
+    /// <c>[agent] working_dir</c> — where both steps are started (SPEC §3, §10). A property of
+    /// how the process is launched rather than of the request, so it lives here and not in
+    /// <see cref="ClassifierRequest"/>: what the agent sees around it must not depend on which
+    /// message it was handed.
+    /// </summary>
+    private readonly string _workingDirectory;
+
+    /// <summary>
     /// The timeout is the runner's and not the command's, because a command that never exits
     /// would otherwise hold the run at <c>running</c> forever, and SPEC §10 has no status for
     /// "still going since yesterday" — a stuck step has to become a <c>failed</c> row with a
     /// reason in it.
     /// </summary>
-    public ProcessAgentRunner(ILogSink log, TimeSpan? timeout = null)
+    public ProcessAgentRunner(ILogSink log, TimeSpan? timeout = null, string? workingDirectory = null)
     {
         _log = log;
         _timeout = timeout ?? TimeSpan.FromMinutes(30);
+
+        // Inherited from this process when nobody says otherwise, which is what it always did.
+        _workingDirectory = workingDirectory ?? string.Empty;
     }
 
     /// <summary>
@@ -337,6 +348,11 @@ public sealed class ProcessAgentRunner : IAgentRunner
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8,
             StandardInputEncoding = Encoding.UTF8,
+
+            // SPEC §3, §10: not inherited from the watcher. Inherited meant "wherever the watcher
+            // was launched from" — a build output folder by hand, system32 under a Scheduled
+            // Task — and what an agent sees around it is part of its input.
+            WorkingDirectory = _workingDirectory,
         };
 
         using var process = Process.Start(start)

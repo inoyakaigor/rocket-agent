@@ -181,7 +181,10 @@ public static class Program
             cache.Runs,
             cache.Rooms,
             cache.Messages,
-            new ProcessAgentRunner(log, TimeSpan.FromMinutes(settings.Agent.TimeoutMinutes)),
+            new ProcessAgentRunner(
+                log,
+                TimeSpan.FromMinutes(settings.Agent.TimeoutMinutes),
+                settings.Agent.WorkingDirectory),
             clock,
             settings.Agent,
             log,

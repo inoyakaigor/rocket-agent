@@ -167,6 +167,64 @@ public sealed class AgentSettingsTests : IDisposable
             settings.Categories.Single().ExecutorArgs);
     }
 
+    /// <summary>
+    /// SPEC §3 — <c>working_dir</c> is where both steps of §10 are started, and the user's home
+    /// folder when the file says nothing. Inherited from the watcher was what it used to be, and
+    /// that meant a build output folder when started by hand and <c>system32</c> under a
+    /// Scheduled Task (docs/bugs/05).
+    /// </summary>
+    [Fact]
+    public void TheAgentRunsInTheHomeFolderUnlessTheFileSaysOtherwise()
+    {
+        Assert.Equal(
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+            Written(Complete).WorkingDirectory);
+    }
+
+    [Fact]
+    public void AWorkingDirectoryFromTheFileIsUsed()
+    {
+        var settings = Written(Complete.Replace(
+            "executor   = claude -p",
+            $"executor   = claude -p\nworking_dir = {Path.GetTempPath().TrimEnd(Path.DirectorySeparatorChar)}",
+            StringComparison.Ordinal));
+
+        Assert.Equal(Path.GetTempPath().TrimEnd(Path.DirectorySeparatorChar), settings.WorkingDirectory);
+    }
+
+    /// <summary>
+    /// Environment variables are expanded, so the file can say <c>%USERPROFILE%</c> and stay
+    /// readable by the person who wrote it.
+    /// </summary>
+    [Fact]
+    public void AWorkingDirectoryMayBeWrittenWithEnvironmentVariables()
+    {
+        var settings = Written(Complete.Replace(
+            "executor   = claude -p",
+            "executor   = claude -p\nworking_dir = %USERPROFILE%",
+            StringComparison.Ordinal));
+
+        Assert.Equal(
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+            settings.WorkingDirectory);
+    }
+
+    /// <summary>
+    /// A path that is not there is a refusal, not a quiet fall back to home: the agent would then
+    /// run somewhere the file does not mention, which is the failure the key exists to end.
+    /// </summary>
+    [Fact]
+    public void AWorkingDirectoryThatDoesNotExistIsRefused()
+    {
+        var error = Assert.Throws<CacheUnavailableException>(() => Written(Complete.Replace(
+            "executor   = claude -p",
+            @"executor   = claude -p
+working_dir = Z:\no\such\place",
+            StringComparison.Ordinal)));
+
+        Assert.Contains("working_dir", error.Message, StringComparison.Ordinal);
+    }
+
     private static string WithCategory(string mode) => $"""
         [agent]
         classifier = claude -p --output-format json

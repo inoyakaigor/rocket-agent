@@ -246,6 +246,8 @@ public sealed class CliSurface
                     new RoomTranscript
                     {
                         RoomId = room.RoomId,
+                        RoomName = room.RoomName,
+                        Kind = room.Kind,
                         Messages = search.Messages
                             .Where(message => message.RoomId == room.RoomId)
                             .ToList(),
@@ -317,6 +319,8 @@ public sealed class CliSurface
     private static RoomTranscript Resolved(ResolvedMessage resolved) => new()
     {
         RoomId = resolved.RoomId,
+        RoomName = resolved.Freshness.RoomName,
+        Kind = resolved.Freshness.Kind,
         Messages =
         [
             new CachedMessage

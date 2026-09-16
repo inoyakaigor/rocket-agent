@@ -13,6 +13,13 @@ public sealed record Room
     /// <summary>Display name — the only name the human knows (SPEC §4, §12.18).</summary>
     public string? Fname { get; init; }
 
+    /// <summary>
+    /// What a header calls this room: the display name, falling back to the slug (SPEC §11).
+    /// Its own member because three read paths make the same choice, and a fourth spelling of
+    /// it is how one of them ends up printing an identifier at a person.
+    /// </summary>
+    public string? DisplayName => Fname ?? Name;
+
     /// <summary><c>_updatedAt</c> of the room from <c>rooms.get</c>.</summary>
     public DateTimeOffset? ServerUpdatedAt { get; init; }
 

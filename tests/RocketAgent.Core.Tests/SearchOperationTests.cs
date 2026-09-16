@@ -103,6 +103,25 @@ public sealed class SearchOperationTests
         Assert.Single(result.Messages);
     }
 
+    /// <summary>
+    /// SPEC §11: the per-room freshness of a search is the whole of what the answer says about
+    /// each room it touched, so it carries the name and the kind too. Without them the header of
+    /// a search result was the identifier, while the same room read by get_history was named.
+    /// </summary>
+    [Fact]
+    public async Task SearchFreshnessNamesTheRoom()
+    {
+        var world = new TestWorld();
+        world.AddRoom(RoomId, kind: RoomKind.PrivateGroup, checkedAt: TestWorld.Now.AddSeconds(-1), fname: "CRM-Frontend");
+        world.Messages.Upsert(CacheRows.Message("m-1", roomId: RoomId, text: "Отчёт за июль готов"));
+
+        var result = await world.Operations.SearchMessagesAsync("отчёт", roomId: null, limit: 10);
+
+        var room = result.Rooms.Single();
+        Assert.Equal("CRM-Frontend", room.RoomName);
+        Assert.Equal(RoomKind.PrivateGroup, room.Kind);
+    }
+
     private static TestWorld WorldWithADeletedHit()
     {
         var world = new TestWorld();

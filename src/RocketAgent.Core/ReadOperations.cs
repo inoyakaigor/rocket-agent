@@ -406,7 +406,7 @@ public sealed class ReadOperations
         return new RoomTranscript
         {
             RoomId = roomId,
-            RoomName = room.Fname ?? room.Name,
+            RoomName = room.DisplayName,
             Kind = room.Kind,
             Messages = inRange.TakeLast(limit).ToList(),
             AsOf = room.CheckedAt,
@@ -579,6 +579,8 @@ public sealed class ReadOperations
         return new RoomFreshness
         {
             RoomId = roomId,
+            RoomName = room?.DisplayName,
+            Kind = room?.Kind,
             AsOf = room?.CheckedAt,
             Source = source,
             CoverageFrom = room?.SyncedFrom,

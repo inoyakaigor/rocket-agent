@@ -9,6 +9,17 @@ public sealed record RoomFreshness
 {
     public required string RoomId { get; init; }
 
+    /// <summary>
+    /// What to call the room — <see cref="Room.DisplayName"/>. Carried here because this record
+    /// is the whole of what an answer over many rooms says about each of them: without it the
+    /// header of a search result was an identifier, while the same room read by
+    /// <c>get_history</c> was named (SPEC §11).
+    /// </summary>
+    public string? RoomName { get; init; }
+
+    /// <summary>Kind of the room, printed next to the name (SPEC §11).</summary>
+    public RoomKind? Kind { get; init; }
+
     /// <summary>When this room was last checked against the server.</summary>
     public DateTimeOffset? AsOf { get; init; }
 

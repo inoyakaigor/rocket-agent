@@ -225,14 +225,15 @@ internal sealed class TestWorld
         bool backfillDone = false,
         bool accessible = true,
         DateTimeOffset? checkedAt = null,
-        DateTimeOffset? serverUpdatedAt = null)
+        DateTimeOffset? serverUpdatedAt = null,
+        string? fname = null)
     {
         var room = new Room
         {
             Id = id,
             Kind = kind,
             Name = id,
-            Fname = id,
+            Fname = fname ?? id,
             Depth = depth,
             Attention = attention,
             SyncedFrom = syncedFrom,

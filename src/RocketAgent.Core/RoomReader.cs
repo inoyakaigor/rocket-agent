@@ -60,7 +60,7 @@ public sealed class RoomReader
 
             // SPEC §4, §11: the display name is the only name the human knows, and it is what
             // the transcript header is built from.
-            RoomName = room.Fname ?? room.Name,
+            RoomName = room.DisplayName,
             Kind = room.Kind,
             Messages = cached.TakeLast(limit).ToList(),
 

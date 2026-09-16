@@ -231,6 +231,24 @@ public sealed class CliSurfaceTests
                 .Order(StringComparer.Ordinal));
 
     /// <summary>A fresh room with one cached message — enough for any read to answer.</summary>
+    /// <summary>
+    /// The header of a search result names the room, exactly as get_history does. It printed the
+    /// identifier instead, because the per-room freshness a search is built from carried no
+    /// name — and an identifier is the one thing about a room the person did not ask with.
+    /// </summary>
+    [Fact]
+    public async Task SearchPrintsTheRoomNameInTheHeader()
+    {
+        var world = new TestWorld();
+        world.AddRoom(RoomId, checkedAt: TestWorld.Now.AddSeconds(-1), fname: "CRM-Frontend");
+        world.Messages.Upsert(
+            CacheRows.Message("msg-root", roomId: RoomId, ts: TestWorld.Now.AddMinutes(-4), text: "Отчёт за июль"));
+
+        var result = await Cli(world).RunAsync(["search_messages", "--query", "отчёт", "--limit", "10"]);
+
+        Assert.StartsWith("# CRM-Frontend", result.Stdout, StringComparison.Ordinal);
+    }
+
     private static TestWorld WorldWithOneRoom()
     {
         var world = new TestWorld();

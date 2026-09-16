@@ -39,6 +39,14 @@ public static class MessageReactions
     /// </summary>
     public static string? Of(string raw)
     {
+        // A row built without a server response behind it — the one resolve_message makes out of
+        // a quote (SPEC §7) — has nothing to read, and asking the parser about it would turn a
+        // message we do have into an error.
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return null;
+        }
+
         using var document = JsonDocument.Parse(raw);
 
         if (!document.RootElement.TryGetProperty(Field, out var reactions)

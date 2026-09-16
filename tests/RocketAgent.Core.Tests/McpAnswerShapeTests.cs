@@ -201,6 +201,40 @@ public sealed class McpAnswerShapeTests
     private static readonly IReadOnlyDictionary<string, string?> NoArguments =
         new Dictionary<string, string?>();
 
+    /// <summary>
+    /// docs/bugs/20 — reactions reach the agent, and this is the surface that matters: the two
+    /// shapes of §11 share no renderer, so a field added to the transcript alone was visible on
+    /// the CLI and absent from every MCP answer. The live session asked about ✅ twice and was
+    /// told twice that the cache does not give them out.
+    /// </summary>
+    [Fact]
+    public async Task ReactionsTravelToTheAgent()
+    {
+        var world = new TestWorld();
+        world.AddRoom(RoomId, checkedAt: TestWorld.Now.AddSeconds(-1));
+        world.Messages.Upsert(CacheRows.Message(
+            "m-1",
+            roomId: RoomId,
+            text: "готово",
+            raw: """{"_id":"m-1","reactions":{":white_check_mark:":{"usernames":["o.popov"]}}}"""));
+
+        var result = await History(world);
+
+        Assert.Equal("✅ o.popov", result.Messages!.Single().Reactions);
+        Assert.Contains("✅ o.popov", Json(result), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A row built with no server response behind it — the one resolve_message makes out of a
+    /// quote (SPEC §7) — has nothing to read, and must not turn into a parse error on the way
+    /// out.
+    /// </summary>
+    [Fact]
+    public void AMessageWithNoServerResponseHasNoReactions()
+    {
+        Assert.Null(MessageReactions.Of(string.Empty));
+    }
+
     private static McpSurface Surface(TestWorld world) => new(world.Operations, world.Settings);
 
     private static string Json(McpToolResult result) =>

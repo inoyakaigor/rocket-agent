@@ -205,7 +205,7 @@ public static class OutputFormat
         // Last on the line, after the one-word marks: this is the only field here that can run to
         // a couple of hundred characters, and a reader looking for "edited" should not have to
         // cross it (docs/bugs/20).
-        if (MessageReactions.Of(message.Raw) is { } reactions)
+        if (message.Reactions is { } reactions)
         {
             metadata.Append("  reactions=").Append(reactions);
         }

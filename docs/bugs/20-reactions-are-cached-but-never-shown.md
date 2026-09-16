@@ -119,12 +119,26 @@ select count(*) from messages where json_extract(raw,'$.reactions') is not null;
   8096 сообщений сохраняют все имена, 144 теряют имена одного эмодзи, 15 теряют
   эмодзи с конца.
 
-**Сделано** (`OutputFormat.RenderRecord`, `MessageReactions`, `EmojiNames`,
-`assets/emoji.tsv`, SPEC §11). Строка метаданных теперь выглядит так:
+**Сделано** (`CachedMessage.Reactions`, `MessageReactions`, `EmojiNames`,
+`assets/emoji.tsv`, `OutputFormat.RenderRecord`, SPEC §11). Строка метаданных
+теперь выглядит так:
 
 ```
 [2026-08-15T16:08:12Z] a.petrov  id=def456  reactions=✅ i.zviagintsev, 👀 o.popov
 ```
+
+**Промах по дороге, который стоит запомнить: у двух поверхностей §11 рендерер не
+общий.** Сперва поле добавили только в `OutputFormat.RenderRecord` и проверили
+через CLI — там всё было. Но MCP-ответ `OutputFormat` не вызывает вообще: это та
+же запись `CachedMessage`, сериализованная в JSON, причём `raw` из неё
+намеренно вырезан. Та же живая сессия, переспрошенная после перезапуска, снова
+ответила «реакции не отдаются» и была права: `Author`, `Ts`, `Text`,
+`MentionsMe`, `Deleted` — и всё.
+
+Поэтому поле живёт на самой записи (`CachedMessage.Reactions`, вычисляемое из
+`raw`, как `AgentRun.Duration`), а транскрипт его только печатает. Проверять
+такую правку надо на MCP: CLI — вспомогательная поверхность, агент ходит не
+через неё.
 
 **2. Позволить спросить прямо — сделано аргументом, а не новой операцией.**
 «Последние N моих сообщений в комнате с их реакциями» — это

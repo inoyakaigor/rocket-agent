@@ -44,6 +44,22 @@ public sealed record CachedMessage
     public required string Raw { get; init; }
 
     /// <summary>
+    /// The reactions of this message, rendered (docs/bugs/20): <c>✅ o.popov, 👍 j.gordienko</c>.
+    /// <c>null</c> when nobody reacted.
+    ///
+    /// Derived rather than stored, like <see cref="AgentRun.Duration"/>: §4 gives reactions no
+    /// column, the answer is in <see cref="Raw"/> verbatim, and a reaction moves
+    /// <c>_updatedAt</c> so the row is rewritten whole when one arrives.
+    ///
+    /// It lives on the row rather than in the renderer because the two surfaces of §11 do not
+    /// share one. The transcript goes out through <see cref="OutputFormat"/>; the MCP answer is
+    /// this record serialised, with <see cref="Raw"/> deliberately stripped — so reactions put
+    /// in the renderer alone reached the CLI and left the agent, the caller this was built for,
+    /// seeing nothing at all. That is exactly what happened.
+    /// </summary>
+    public string? Reactions => MessageReactions.Of(Raw);
+
+    /// <summary>
     /// The row as it is written from a server response — the same mapping for the delta and
     /// for the backwards walk. <c>ts</c> is copied as is, so an edit does not move it and
     /// neither sorting nor coverage drift (SPEC §6).

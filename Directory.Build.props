@@ -1,0 +1,35 @@
+<Project>
+
+  <!--
+    The version is the moment the binary was built: 26.09.16.1359 is 2026-09-16 at 13:59, local
+    time. Nothing else here says which build is running, and that cost a day: the MCP server was
+    launching a Release binary from two days earlier, so a fix verified on the CLI kept "not
+    working" in the app and the code was searched for the reason.
+
+    Stamped only on Release. A Debug build changes several times a minute, and a version that
+    moves on every build invalidates the generated assembly info, which makes every build a full
+    one — measured here, an untouched build goes from under two seconds to a rebuild of all four
+    projects. Release is the configuration that gets installed and asked about, so it is the one
+    that has to answer.
+  -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+
+    <!-- Read once: two calls to Now can land either side of a minute and stamp two versions. -->
+    <BuildMoment>$([System.DateTime]::Now.ToString('yyMMddHHmm'))</BuildMoment>
+
+    <!--
+      The numeric form, for AssemblyVersion and FileVersion. Each part is a number, so the day
+      and the month lose their leading zero here: Windows shows 26.9.16.1359 in the file
+      properties. Zero-padding survives on the informational version below, which is a string.
+    -->
+    <VersionPrefix>$(BuildMoment.Substring(0,2)).$([System.Int32]::Parse($(BuildMoment.Substring(2,2)))).$([System.Int32]::Parse($(BuildMoment.Substring(4,2)))).$([System.Int32]::Parse($(BuildMoment.Substring(6,4))))</VersionPrefix>
+
+    <!--
+      What a person reads: the padded form exactly as asked for, plus the commit the build came
+      from — the SDK appends it, and knowing which binary runs is worth little without knowing
+      which source it was made of.
+    -->
+    <InformationalVersion>$(BuildMoment.Substring(0,2)).$(BuildMoment.Substring(2,2)).$(BuildMoment.Substring(4,2)).$(BuildMoment.Substring(6,4))</InformationalVersion>
+  </PropertyGroup>
+
+</Project>

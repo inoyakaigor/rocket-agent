@@ -216,7 +216,7 @@ public static class Program
 
         log.Write(
             LogLevel.Info,
-            $"watcher started, poll_seconds={settings.Watcher.PollSeconds}");
+            $"watcher {BuildVersion.Current} started, poll_seconds={settings.Watcher.PollSeconds}");
 
         // SPEC §10: before the first tick. A run left at running by a process that died is
         // invisible to every later question, and one sat that way for four days on the live

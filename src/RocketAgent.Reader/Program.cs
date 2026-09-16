@@ -45,6 +45,12 @@ public static class Program
                 // to offer even by mistake.
                 var debug = args.Contains(McpStdioServer.DebugFlag, StringComparer.Ordinal);
 
+                // To stderr, which the host writes to its own log — the only place a person can
+                // see which binary the MCP server is actually running. Answering that took a
+                // day once, because the registration pointed at a build two days older than the
+                // fix being looked for.
+                Console.Error.WriteLine($"rocket-reader {BuildVersion.Current} starting on stdio");
+
                 await McpStdioServer.RunAsync(
                     new McpSurface(operations, settings.Watcher, cache.Rooms, debug));
                 return 0;

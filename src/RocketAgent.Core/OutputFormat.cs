@@ -202,6 +202,14 @@ public static class OutputFormat
             metadata.Append("  deleted");
         }
 
+        // Last on the line, after the one-word marks: this is the only field here that can run to
+        // a couple of hundred characters, and a reader looking for "edited" should not have to
+        // cross it (docs/bugs/20).
+        if (MessageReactions.Of(message.Raw) is { } reactions)
+        {
+            metadata.Append("  reactions=").Append(reactions);
+        }
+
         var cut = message.Text is { } full && full.Length > maxChars;
         var body = cut ? message.Text![..maxChars] + BodyCutMark : message.Text;
 

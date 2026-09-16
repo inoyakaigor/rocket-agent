@@ -32,4 +32,18 @@
     </EmbeddedResource>
   </ItemGroup>
 
+  <!--
+    docs/bugs/20: the emoji shortcode a reaction is stored under turned into the symbol a person
+    writes. No server has this table — a reaction is { ":thumbsup:": { "usernames": [...] } } and
+    the only emoji endpoints are about a workspace's uploaded images — so the client carries it.
+
+    Embedded for the same reason as the pictures, but never extracted: EmojiNames reads the
+    stream itself, because nothing outside our process needs a path to it.
+  -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\assets\emoji.tsv">
+      <LogicalName>RocketAgent.Core.assets.emoji.tsv</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
+
 </Project>

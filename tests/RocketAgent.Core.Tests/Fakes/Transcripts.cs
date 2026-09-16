@@ -32,7 +32,8 @@ internal static class Transcripts
         string id,
         string text,
         string author = "i.zviagintsev",
-        DateTimeOffset? ts = null) => new()
+        DateTimeOffset? ts = null,
+        string? raw = null) => new()
         {
             Id = id,
             RoomId = RoomId,
@@ -40,7 +41,10 @@ internal static class Transcripts
             Ts = ts ?? AsOf.AddMinutes(-5),
             UpdatedAt = ts ?? AsOf.AddMinutes(-5),
             Text = text,
-            Raw = $$"""{"_id":"{{id}}"}""",
+
+            // The server response is normally beside the point here, but reactions live in it and
+            // nowhere else (docs/bugs/20), so a test that renders them passes its own.
+            Raw = raw ?? $$"""{"_id":"{{id}}"}""",
         };
 
     /// <summary>

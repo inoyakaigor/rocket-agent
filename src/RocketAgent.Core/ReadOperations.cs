@@ -458,17 +458,29 @@ public sealed class ReadOperations
     /// per room the hits belong to.
     /// </summary>
     public Task<SearchResult> SearchMessagesAsync(
-        string query,
+        string? query,
         string? roomId,
         int limit,
+        string? author = null,
         CancellationToken cancellationToken = default)
     {
-        if (roomId is not null && _rooms.Find(roomId) is null)
+        // By id or by either name, the same as every other read path (SPEC §4): an agent takes a
+        // name out of list_rooms and passes it back, and matching the id alone answered such a
+        // call with "the watcher has not seen it" — which reads as "no such chat".
+        var room = roomId is null
+            ? null
+            : RoomLookup.Find(_rooms, roomId) ?? throw new UnknownRoomException(roomId);
+
+        // A room and a limit alone would be «последние N сообщений комнаты», which is what
+        // get_history is for and answers better — it catches the tail up from the server first.
+        // Refused rather than served, so the two operations never disagree about freshness.
+        if (query is null && author is null)
         {
-            throw new UnknownRoomException(roomId);
+            throw new InvalidOperationException(
+                "search_messages needs a query or an author; for the tail of a room call get_history");
         }
 
-        var hits = _messages.Search(query, roomId, limit);
+        var hits = _messages.Search(query, room?.Id, author, limit);
 
         return Task.FromResult(new SearchResult
         {

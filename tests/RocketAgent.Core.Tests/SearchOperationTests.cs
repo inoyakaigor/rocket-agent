@@ -44,6 +44,65 @@ public sealed class SearchOperationTests
         Assert.True(result.Messages.Single().Deleted);
     }
 
+    /// <summary>
+    /// docs/bugs/20 — the author alone is a question, and the operation answers it without a
+    /// query. This is the shape «мои последние три сообщения в комнате», which nothing else here
+    /// can express: mentions_me marks what was addressed to the user, never what he wrote.
+    /// </summary>
+    [Fact]
+    public async Task AnAuthorAloneIsEnoughToSearch()
+    {
+        var world = new TestWorld();
+        world.AddRoom(RoomId, checkedAt: TestWorld.Now.AddSeconds(-1));
+        world.Messages.Upsert(CacheRows.Message("m-1", roomId: RoomId, text: "готово", author: "i.zviagintsev"));
+        world.Messages.Upsert(CacheRows.Message("m-2", roomId: RoomId, text: "принято", author: "o.popov"));
+
+        var result = await world.Operations.SearchMessagesAsync(
+            query: null,
+            roomId: RoomId,
+            limit: 10,
+            author: "i.zviagintsev");
+
+        Assert.Equal(["m-1"], result.Messages.Select(message => message.Id));
+    }
+
+    /// <summary>
+    /// Neither filter is the tail of a room, and get_history answers that better — it catches
+    /// the tail up from the server first. Refused rather than served, so the two operations
+    /// cannot disagree about freshness.
+    /// </summary>
+    [Fact]
+    public async Task SearchWithNeitherQueryNorAuthorIsRefused()
+    {
+        var world = new TestWorld();
+        world.AddRoom(RoomId, checkedAt: TestWorld.Now.AddSeconds(-1));
+
+        var refusal = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            world.Operations.SearchMessagesAsync(query: null, roomId: RoomId, limit: 10));
+
+        Assert.Contains("get_history", refusal.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The room may be named rather than identified, like everywhere else (SPEC §4). Matching
+    /// the id alone answered a name with "the watcher has not seen it" — which reads as "no
+    /// such chat" and is what an agent passing a name back from list_rooms would get.
+    /// </summary>
+    [Fact]
+    public async Task TheRoomMayBeGivenByName()
+    {
+        var world = new TestWorld();
+        world.AddRoom(RoomId, checkedAt: TestWorld.Now.AddSeconds(-1));
+        world.Messages.Upsert(CacheRows.Message("m-1", roomId: RoomId, text: "Отчёт за июль готов"));
+
+        var result = await world.Operations.SearchMessagesAsync(
+            "отчёт",
+            roomId: world.Rooms.Find(RoomId)!.Name,
+            limit: 10);
+
+        Assert.Single(result.Messages);
+    }
+
     private static TestWorld WorldWithADeletedHit()
     {
         var world = new TestWorld();

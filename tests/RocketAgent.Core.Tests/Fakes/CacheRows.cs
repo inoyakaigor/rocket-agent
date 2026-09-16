@@ -46,12 +46,13 @@ internal static class CacheRows
         string? text = "Отчёт за июль готов",
         string? tmid = null,
         string? raw = null,
+        string? author = null,
         MentionsMeState mentionsMe = MentionsMeState.None) => new()
         {
             Id = id ?? MessageId,
             RoomId = roomId ?? RoomId,
             Tmid = tmid,
-            Author = "i.zviagintsev",
+            Author = author ?? "i.zviagintsev",
             Ts = ts ?? Ts,
             UpdatedAt = updatedAt ?? ts ?? Ts,
             Text = text,

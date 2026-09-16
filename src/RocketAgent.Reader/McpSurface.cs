@@ -113,11 +113,20 @@ public sealed class McpSurface
         new McpToolDescriptor
         {
             Name = "search_messages",
-            Description = "Поиск подстроки по текстам сообщений в кэше. Свежесть приходит по "
-                + "значению на каждую задетую комнату.",
+            Description = "Поиск по сообщениям в кэше: по подстроке, по автору или по обоим "
+                + "сразу. Свежесть приходит по значению на каждую задетую комнату.",
             Arguments =
             [
-                Argument("query", "Искомая подстрока; регистр не важен.", required: true),
+                // Either one alone is a question, so neither is required — but the pair being
+                // absent is not: that is the tail of a room, and get_history answers it better
+                // (docs/bugs/20).
+                Argument("query", "Искомая подстрока; регистр не важен. Можно опустить, если задан author.", required: false),
+                Argument(
+                    "author",
+                    "Только сообщения этого человека — его username, как в строке транскрипта. "
+                        + "Без query это «последние N его сообщений». Так и спрашивают про свои "
+                        + "собственные сообщения: пометки для них нет.",
+                    required: false),
 
                 // SPEC §11 marks room with a question mark: a search over every room is the
                 // default, and demanding a room here would take that default away.
@@ -211,9 +220,10 @@ public sealed class McpSurface
                     await _operations.GetThreadAsync(Required(arguments, "tmid"), cancellationToken)),
                 "search_messages" => Search(
                     await _operations.SearchMessagesAsync(
-                        Required(arguments, "query"),
+                        Optional(arguments, "query"),
                         Optional(arguments, "room"),
                         Count(arguments, "limit"),
+                        Optional(arguments, "author"),
                         cancellationToken)),
                 "resolve_message" => Resolved(
                     await _operations.ResolveMessageAsync(

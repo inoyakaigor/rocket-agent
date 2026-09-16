@@ -171,9 +171,10 @@ public sealed class CliSurface
                 .Text,
             "search_messages" => Found(
                 await _operations.SearchMessagesAsync(
-                    Required(arguments, "query"),
+                    Optional(arguments, "query"),
                     Optional(arguments, "room"),
                     Count(arguments, "limit"),
+                    Optional(arguments, "author"),
                     cancellationToken)),
             "resolve_message" => OutputFormat
                 .Transcript(

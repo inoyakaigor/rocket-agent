@@ -175,7 +175,7 @@ public sealed class SqliteMessageStore : IMessageStore
         return reader.Read() ? Read(reader) : null;
     }
 
-    public IReadOnlyList<CachedMessage> Search(string query, string? roomId, int limit)
+    public IReadOnlyList<CachedMessage> Search(string? query, string? roomId, string? author, int limit)
     {
         using var command = _connection.CreateCommand();
 
@@ -184,18 +184,27 @@ public sealed class SqliteMessageStore : IMessageStore
         // are deliberately not filtered out: they come back marked instead of vanishing, because
         // hiding them would answer "there was no such thing" about a message that existed and
         // whose text nobody else has any more.
+        //
+        // The author is folded on both sides too, and compared whole: a username is not a
+        // substring question, and «сообщения i.zviagintsev» must not also answer with
+        // i.zviagintsev.bot. Its NULL check comes before the text one so that an author alone is
+        // a complete question — the newest N messages of that person (docs/bugs/20).
         command.CommandText =
             $"""
             SELECT {Columns} FROM messages
             WHERE (@roomId IS NULL OR room_id = @roomId)
-              AND text IS NOT NULL
-              AND {CacheFunctions.FoldName}(text) LIKE @pattern ESCAPE '\'
+              AND (@author IS NULL OR {CacheFunctions.FoldName}(author) = {CacheFunctions.FoldName}(@author))
+              AND (@pattern IS NULL
+                   OR (text IS NOT NULL AND {CacheFunctions.FoldName}(text) LIKE @pattern ESCAPE '\'))
             ORDER BY ts DESC
             LIMIT @limit
             """;
 
         command.Parameters.AddWithValue("@roomId", roomId ?? (object)DBNull.Value);
-        command.Parameters.AddWithValue("@pattern", $"%{EscapeLike(CacheFunctions.Fold(query))}%");
+        command.Parameters.AddWithValue("@author", author ?? (object)DBNull.Value);
+        command.Parameters.AddWithValue(
+            "@pattern",
+            query is null ? DBNull.Value : $"%{EscapeLike(CacheFunctions.Fold(query))}%");
         command.Parameters.AddWithValue("@limit", limit);
 
         // Newest rows are the ones the limit keeps, and the answer is handed back oldest first.

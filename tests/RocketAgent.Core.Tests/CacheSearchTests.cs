@@ -19,7 +19,7 @@ public sealed class CacheSearchTests
         using var cache = SqliteCache.CreateForWatcher(temp.DatabasePath);
         cache.Messages.Upsert(CacheRows.Message("m-1", text: "Отчёт за июль готов"));
 
-        var found = cache.Messages.Search("отчёт", roomId: null, limit: 10);
+        var found = cache.Messages.Search("отчёт", roomId: null, author: null, limit: 10);
 
         Assert.Single(found);
     }
@@ -31,7 +31,7 @@ public sealed class CacheSearchTests
         using var cache = SqliteCache.CreateForWatcher(temp.DatabasePath);
         cache.Messages.Upsert(CacheRows.Message("m-1", text: "отчёт за июль готов"));
 
-        var found = cache.Messages.Search("ОТЧЁТ", roomId: null, limit: 10);
+        var found = cache.Messages.Search("ОТЧЁТ", roomId: null, author: null, limit: 10);
 
         Assert.Single(found);
     }
@@ -44,7 +44,7 @@ public sealed class CacheSearchTests
         using var cache = SqliteCache.CreateForWatcher(temp.DatabasePath);
         cache.Messages.Upsert(CacheRows.Message("m-1", text: "CRM-2545 готово"));
 
-        var found = cache.Messages.Search("crm-2545", roomId: null, limit: 10);
+        var found = cache.Messages.Search("crm-2545", roomId: null, author: null, limit: 10);
 
         Assert.Single(found);
     }
@@ -56,7 +56,7 @@ public sealed class CacheSearchTests
         using var cache = SqliteCache.CreateForWatcher(temp.DatabasePath);
         cache.Messages.Upsert(CacheRows.Message("m-1", text: "к вечеру пришлю Отчёт по релизу"));
 
-        var found = cache.Messages.Search("отчёт", roomId: null, limit: 10);
+        var found = cache.Messages.Search("отчёт", roomId: null, author: null, limit: 10);
 
         Assert.Single(found);
     }
@@ -68,7 +68,7 @@ public sealed class CacheSearchTests
         using var cache = SqliteCache.CreateForWatcher(temp.DatabasePath);
         cache.Messages.Upsert(CacheRows.Message("m-1", text: "деплой прошёл"));
 
-        var found = cache.Messages.Search("отчёт", roomId: null, limit: 10);
+        var found = cache.Messages.Search("отчёт", roomId: null, author: null, limit: 10);
 
         Assert.Empty(found);
     }
@@ -82,7 +82,7 @@ public sealed class CacheSearchTests
         cache.Messages.Upsert(CacheRows.Message("m-1", roomId: "room-a", text: "Отчёт"));
         cache.Messages.Upsert(CacheRows.Message("m-2", roomId: "room-b", text: "Отчёт"));
 
-        var found = cache.Messages.Search("отчёт", roomId: "room-a", limit: 10);
+        var found = cache.Messages.Search("отчёт", roomId: "room-a", author: null, limit: 10);
 
         Assert.Equal(new[] { "m-1" }, found.Select(m => m.Id).ToArray());
     }
@@ -97,9 +97,72 @@ public sealed class CacheSearchTests
             cache.Messages.Upsert(CacheRows.Message($"m-{i}", ts: CacheRows.Ts.AddMinutes(i), text: "Отчёт"));
         }
 
-        var found = cache.Messages.Search("отчёт", roomId: null, limit: 2);
+        var found = cache.Messages.Search("отчёт", roomId: null, author: null, limit: 2);
 
         Assert.Equal(2, found.Count);
+    }
+
+    /// <summary>
+    /// docs/bugs/20 — an author with no query at all is a complete question: «последние N
+    /// сообщений этого человека». It is how a person asks about his own messages, and the only
+    /// way: mentions_me marks what was addressed to him, so his own rows are never marked
+    /// (SPEC §9).
+    /// </summary>
+    [Fact]
+    public void AnAuthorWithNoQueryAnswersThatPersonsMessages()
+    {
+        using var temp = new TempCacheFile();
+        using var cache = SqliteCache.CreateForWatcher(temp.DatabasePath);
+        cache.Messages.Upsert(CacheRows.Message("m-1", text: "готово", author: "i.zviagintsev"));
+        cache.Messages.Upsert(CacheRows.Message("m-2", text: "принято", author: "o.popov"));
+
+        var found = cache.Messages.Search(query: null, roomId: null, author: "i.zviagintsev", limit: 10);
+
+        Assert.Equal(["m-1"], found.Select(message => message.Id));
+    }
+
+    /// <summary>
+    /// The username is matched whole and not as a substring: a bot account named after a person
+    /// would otherwise answer every question about that person.
+    /// </summary>
+    [Fact]
+    public void TheAuthorFilterMatchesTheWholeUsername()
+    {
+        using var temp = new TempCacheFile();
+        using var cache = SqliteCache.CreateForWatcher(temp.DatabasePath);
+        cache.Messages.Upsert(CacheRows.Message("m-1", text: "готово", author: "i.zviagintsev.bot"));
+
+        var found = cache.Messages.Search(query: null, roomId: null, author: "i.zviagintsev", limit: 10);
+
+        Assert.Empty(found);
+    }
+
+    /// <summary>Folded on both sides, like every other comparison over this table (SPEC §4).</summary>
+    [Fact]
+    public void TheAuthorFilterFoldsCase()
+    {
+        using var temp = new TempCacheFile();
+        using var cache = SqliteCache.CreateForWatcher(temp.DatabasePath);
+        cache.Messages.Upsert(CacheRows.Message("m-1", text: "готово", author: "I.Zviagintsev"));
+
+        var found = cache.Messages.Search(query: null, roomId: null, author: "i.zviagintsev", limit: 10);
+
+        Assert.Single(found);
+    }
+
+    /// <summary>Both filters narrow together, the way room and query already do.</summary>
+    [Fact]
+    public void AuthorAndQueryNarrowTogether()
+    {
+        using var temp = new TempCacheFile();
+        using var cache = SqliteCache.CreateForWatcher(temp.DatabasePath);
+        cache.Messages.Upsert(CacheRows.Message("m-1", text: "Отчёт за июль", author: "i.zviagintsev"));
+        cache.Messages.Upsert(CacheRows.Message("m-2", text: "Отчёт за июль", author: "o.popov"));
+        cache.Messages.Upsert(CacheRows.Message("m-3", text: "готово", author: "i.zviagintsev"));
+
+        var found = cache.Messages.Search("отчёт", roomId: null, author: "i.zviagintsev", limit: 10);
+
+        Assert.Equal(["m-1"], found.Select(message => message.Id));
     }
 
     /// <summary>

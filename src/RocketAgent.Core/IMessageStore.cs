@@ -64,11 +64,20 @@ public interface IMessageStore
     /// Substring search over <c>messages.text</c>, case-insensitive including Cyrillic
     /// (SPEC §4, §11). No full-text index: <c>LIKE</c> over the personal volume is enough.
     ///
-    /// Both filters are optional and either one alone is a question: an <paramref name="author"/>
+    /// Every filter is optional and any one alone is a question. An <paramref name="author"/>
     /// with no <paramref name="query"/> is «последние N сообщений этого человека», which is how
-    /// a person asks about his own messages (docs/bugs/20). <c>mentions_me</c> cannot stand in
-    /// for that — it marks what was addressed <b>to</b> the user, and his own rows are always
-    /// <see cref="MentionsMeState.None"/> (SPEC §9).
+    /// a person asks about his own messages (docs/bugs/20) — <c>mentions_me</c> cannot stand in
+    /// for that, because it marks what was addressed <b>to</b> the user and his own rows are
+    /// always <see cref="MentionsMeState.None"/> (SPEC §9).
+    ///
+    /// <paramref name="mentions"/> is the other half of that: «упоминали ли меня здесь». It
+    /// cannot be asked any other way, and the case that proved it was a mention of a team the
+    /// user belongs to — the text then holds no name to search for at all (docs/bugs/21).
     /// </summary>
-    IReadOnlyList<CachedMessage> Search(string? query, string? roomId, string? author, int limit);
+    IReadOnlyList<CachedMessage> Search(
+        string? query,
+        string? roomId,
+        string? author,
+        MentionsMeState? mentions,
+        int limit);
 }

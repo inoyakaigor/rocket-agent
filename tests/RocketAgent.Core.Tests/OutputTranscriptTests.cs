@@ -113,4 +113,34 @@ public sealed class OutputTranscriptTests
 
         Assert.Equal(body, Transcripts.Parse(rendered.Text)["m-1"]);
     }
+
+    /// <summary>
+    /// docs/bugs/21 — the mark belongs on the metadata line. The MCP answer has always carried
+    /// it, so a transcript without it made the two surfaces of §11 say different things about
+    /// one message; and it is sometimes the only thing tying a message to the person, because a
+    /// mention of his team puts no name in the text.
+    /// </summary>
+    [Fact]
+    public void TheMetadataLineCarriesTheMentionsMark()
+    {
+        var rendered = OutputFormat.Transcript(
+            Transcripts.Of(Transcripts.Message("m-1", "гляньте @CRM", mentionsMe: MentionsMeState.Personal)),
+            Roomy);
+
+        var metadata = Transcripts.Lines(rendered.Text).Single(line => Transcripts.IdOf(line) == "m-1");
+
+        Assert.Contains("mentions_me=personal", metadata, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// And stays off it when the message does not concern the user, which is almost every
+    /// message: a word repeated on every line is a word nobody reads.
+    /// </summary>
+    [Fact]
+    public void AMessageThatDoesNotConcernTheUserCarriesNoMark()
+    {
+        var rendered = OutputFormat.Transcript(Transcripts.Of(Transcripts.Message("m-1", "готово")), Roomy);
+
+        Assert.DoesNotContain("mentions_me", rendered.Text, StringComparison.Ordinal);
+    }
 }

@@ -128,6 +128,17 @@ public sealed class McpSurface
                         + "собственные сообщения: пометки для них нет.",
                     required: false),
 
+                // The only way to ask «упоминали ли меня здесь»: a mention of a team the user
+                // belongs to leaves no name in the text, so a search by username answers "нет"
+                // about a message that does concern him (docs/bugs/21).
+                Argument(
+                    "mentions",
+                    "Только сообщения с этой пометкой: personal — адресовано пользователю "
+                        + "лично, его команде, его треду или это личный чат; everyone — @all "
+                        + "или @here; none — не касается его. Так и спрашивают «меня тут "
+                        + "упоминали»: по тексту это не ищется, имени в нём может не быть.",
+                    required: false),
+
                 // SPEC §11 marks room with a question mark: a search over every room is the
                 // default, and demanding a room here would take that default away.
                 Argument("room", "Ограничить поиск одной комнатой. По умолчанию — по всем.", required: false),
@@ -224,6 +235,7 @@ public sealed class McpSurface
                         Optional(arguments, "room"),
                         Count(arguments, "limit"),
                         Optional(arguments, "author"),
+                        Mentions(arguments, "mentions"),
                         cancellationToken)),
                 "resolve_message" => Resolved(
                     await _operations.ResolveMessageAsync(
@@ -570,6 +582,19 @@ public sealed class McpSurface
         return RoomDepths.TryParse(value, out var depth)
             ? depth
             : throw new InvalidOperationException($"argument '{name}' is not a room depth: '{value}'");
+    }
+
+    /// <summary>The <c>mentions</c> filter, by the same rule and in the same spelling (SPEC §9, §11).</summary>
+    private static MentionsMeState? Mentions(IReadOnlyDictionary<string, string?> arguments, string name)
+    {
+        if (Optional(arguments, name) is not { } value)
+        {
+            return null;
+        }
+
+        return MentionsMeStates.TryParse(value, out var state)
+            ? state
+            : throw new InvalidOperationException($"argument '{name}' is not a mentions_me state: '{value}'");
     }
 
     /// <summary>The <c>attention</c> filter, by the same rule and in the same spelling (SPEC §4, §11).</summary>

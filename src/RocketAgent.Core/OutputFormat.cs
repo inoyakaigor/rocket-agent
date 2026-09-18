@@ -202,6 +202,15 @@ public static class OutputFormat
             metadata.Append("  deleted");
         }
 
+        // SPEC §9, §11: the mark is on the row and the MCP answer has always carried it, so a
+        // transcript without it made the two surfaces say different things about one message.
+        // Worse, it is sometimes the only thing tying a message to the person — a mention of a
+        // team he belongs to puts no name in the text at all (docs/bugs/21).
+        if (message.MentionsMe != MentionsMeState.None)
+        {
+            metadata.Append("  mentions_me=").Append(MentionsMeStates.ToRaw(message.MentionsMe));
+        }
+
         // Last on the line, after the one-word marks: this is the only field here that can run to
         // a couple of hundred characters, and a reader looking for "edited" should not have to
         // cross it (docs/bugs/20).

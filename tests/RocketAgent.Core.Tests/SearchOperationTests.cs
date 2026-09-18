@@ -122,6 +122,29 @@ public sealed class SearchOperationTests
         Assert.Equal(RoomKind.PrivateGroup, room.Kind);
     }
 
+    /// <summary>
+    /// docs/bugs/21 — «меня тут упоминали» is a complete question. A live session answered it
+    /// with "нет" while the Rocket client showed two mentions: the marked messages were days
+    /// old, the tail it read did not reach them, and nothing took the mark as a filter.
+    /// </summary>
+    [Fact]
+    public async Task TheMentionsMarkAloneIsEnoughToSearch()
+    {
+        var world = new TestWorld();
+        world.AddRoom(RoomId, checkedAt: TestWorld.Now.AddSeconds(-1));
+        world.Messages.Upsert(CacheRows.Message(
+            "m-1", roomId: RoomId, text: "INC-16563 … @CRM", mentionsMe: MentionsMeState.Personal));
+        world.Messages.Upsert(CacheRows.Message("m-2", roomId: RoomId, text: "починили"));
+
+        var result = await world.Operations.SearchMessagesAsync(
+            query: null,
+            roomId: RoomId,
+            limit: 10,
+            mentions: MentionsMeState.Personal);
+
+        Assert.Equal(["m-1"], result.Messages.Select(message => message.Id));
+    }
+
     private static TestWorld WorldWithADeletedHit()
     {
         var world = new TestWorld();

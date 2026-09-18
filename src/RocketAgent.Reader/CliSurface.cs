@@ -175,6 +175,7 @@ public sealed class CliSurface
                     Optional(arguments, "room"),
                     Count(arguments, "limit"),
                     Optional(arguments, "author"),
+                    Mentions(arguments, "mentions"),
                     cancellationToken)),
             "resolve_message" => OutputFormat
                 .Transcript(
@@ -423,6 +424,19 @@ public sealed class CliSurface
         return RoomDepths.TryParse(value, out var depth)
             ? depth
             : throw new InvalidOperationException($"argument '{name}' is not a room depth: '{value}'");
+    }
+
+    /// <summary>The <c>mentions</c> filter, by the same rule and in the same spelling (SPEC §9, §11).</summary>
+    private static MentionsMeState? Mentions(IReadOnlyDictionary<string, string?> arguments, string name)
+    {
+        if (Optional(arguments, name) is not { } value)
+        {
+            return null;
+        }
+
+        return MentionsMeStates.TryParse(value, out var state)
+            ? state
+            : throw new InvalidOperationException($"argument '{name}' is not a mentions_me state: '{value}'");
     }
 
     /// <summary>The <c>attention</c> filter, by the same rule and in the same spelling (SPEC §4, §11).</summary>

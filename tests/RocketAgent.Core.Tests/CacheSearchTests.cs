@@ -19,7 +19,7 @@ public sealed class CacheSearchTests
         using var cache = SqliteCache.CreateForWatcher(temp.DatabasePath);
         cache.Messages.Upsert(CacheRows.Message("m-1", text: "Отчёт за июль готов"));
 
-        var found = cache.Messages.Search("отчёт", roomId: null, author: null, limit: 10);
+        var found = cache.Messages.Search("отчёт", roomId: null, author: null, mentions: null, limit: 10);
 
         Assert.Single(found);
     }
@@ -31,7 +31,7 @@ public sealed class CacheSearchTests
         using var cache = SqliteCache.CreateForWatcher(temp.DatabasePath);
         cache.Messages.Upsert(CacheRows.Message("m-1", text: "отчёт за июль готов"));
 
-        var found = cache.Messages.Search("ОТЧЁТ", roomId: null, author: null, limit: 10);
+        var found = cache.Messages.Search("ОТЧЁТ", roomId: null, author: null, mentions: null, limit: 10);
 
         Assert.Single(found);
     }
@@ -44,7 +44,7 @@ public sealed class CacheSearchTests
         using var cache = SqliteCache.CreateForWatcher(temp.DatabasePath);
         cache.Messages.Upsert(CacheRows.Message("m-1", text: "CRM-2545 готово"));
 
-        var found = cache.Messages.Search("crm-2545", roomId: null, author: null, limit: 10);
+        var found = cache.Messages.Search("crm-2545", roomId: null, author: null, mentions: null, limit: 10);
 
         Assert.Single(found);
     }
@@ -56,7 +56,7 @@ public sealed class CacheSearchTests
         using var cache = SqliteCache.CreateForWatcher(temp.DatabasePath);
         cache.Messages.Upsert(CacheRows.Message("m-1", text: "к вечеру пришлю Отчёт по релизу"));
 
-        var found = cache.Messages.Search("отчёт", roomId: null, author: null, limit: 10);
+        var found = cache.Messages.Search("отчёт", roomId: null, author: null, mentions: null, limit: 10);
 
         Assert.Single(found);
     }
@@ -68,7 +68,7 @@ public sealed class CacheSearchTests
         using var cache = SqliteCache.CreateForWatcher(temp.DatabasePath);
         cache.Messages.Upsert(CacheRows.Message("m-1", text: "деплой прошёл"));
 
-        var found = cache.Messages.Search("отчёт", roomId: null, author: null, limit: 10);
+        var found = cache.Messages.Search("отчёт", roomId: null, author: null, mentions: null, limit: 10);
 
         Assert.Empty(found);
     }
@@ -82,7 +82,7 @@ public sealed class CacheSearchTests
         cache.Messages.Upsert(CacheRows.Message("m-1", roomId: "room-a", text: "Отчёт"));
         cache.Messages.Upsert(CacheRows.Message("m-2", roomId: "room-b", text: "Отчёт"));
 
-        var found = cache.Messages.Search("отчёт", roomId: "room-a", author: null, limit: 10);
+        var found = cache.Messages.Search("отчёт", roomId: "room-a", author: null, mentions: null, limit: 10);
 
         Assert.Equal(new[] { "m-1" }, found.Select(m => m.Id).ToArray());
     }
@@ -97,7 +97,7 @@ public sealed class CacheSearchTests
             cache.Messages.Upsert(CacheRows.Message($"m-{i}", ts: CacheRows.Ts.AddMinutes(i), text: "Отчёт"));
         }
 
-        var found = cache.Messages.Search("отчёт", roomId: null, author: null, limit: 2);
+        var found = cache.Messages.Search("отчёт", roomId: null, author: null, mentions: null, limit: 2);
 
         Assert.Equal(2, found.Count);
     }
@@ -116,7 +116,7 @@ public sealed class CacheSearchTests
         cache.Messages.Upsert(CacheRows.Message("m-1", text: "готово", author: "i.zviagintsev"));
         cache.Messages.Upsert(CacheRows.Message("m-2", text: "принято", author: "o.popov"));
 
-        var found = cache.Messages.Search(query: null, roomId: null, author: "i.zviagintsev", limit: 10);
+        var found = cache.Messages.Search(query: null, roomId: null, author: "i.zviagintsev", mentions: null, limit: 10);
 
         Assert.Equal(["m-1"], found.Select(message => message.Id));
     }
@@ -132,7 +132,7 @@ public sealed class CacheSearchTests
         using var cache = SqliteCache.CreateForWatcher(temp.DatabasePath);
         cache.Messages.Upsert(CacheRows.Message("m-1", text: "готово", author: "i.zviagintsev.bot"));
 
-        var found = cache.Messages.Search(query: null, roomId: null, author: "i.zviagintsev", limit: 10);
+        var found = cache.Messages.Search(query: null, roomId: null, author: "i.zviagintsev", mentions: null, limit: 10);
 
         Assert.Empty(found);
     }
@@ -145,7 +145,7 @@ public sealed class CacheSearchTests
         using var cache = SqliteCache.CreateForWatcher(temp.DatabasePath);
         cache.Messages.Upsert(CacheRows.Message("m-1", text: "готово", author: "I.Zviagintsev"));
 
-        var found = cache.Messages.Search(query: null, roomId: null, author: "i.zviagintsev", limit: 10);
+        var found = cache.Messages.Search(query: null, roomId: null, author: "i.zviagintsev", mentions: null, limit: 10);
 
         Assert.Single(found);
     }
@@ -160,7 +160,61 @@ public sealed class CacheSearchTests
         cache.Messages.Upsert(CacheRows.Message("m-2", text: "Отчёт за июль", author: "o.popov"));
         cache.Messages.Upsert(CacheRows.Message("m-3", text: "готово", author: "i.zviagintsev"));
 
-        var found = cache.Messages.Search("отчёт", roomId: null, author: "i.zviagintsev", limit: 10);
+        var found = cache.Messages.Search("отчёт", roomId: null, author: "i.zviagintsev", mentions: null, limit: 10);
+
+        Assert.Equal(["m-1"], found.Select(message => message.Id));
+    }
+
+    /// <summary>
+    /// docs/bugs/21 — the mark alone is a question: «упоминали ли меня здесь». The case that
+    /// proved it was a mention of a team the user belongs to, where the text holds no name at
+    /// all, so a search by username answers "нет" about a message that does concern him.
+    /// </summary>
+    [Fact]
+    public void TheMentionsMarkAloneAnswersWhoWasAddressed()
+    {
+        using var temp = new TempCacheFile();
+        using var cache = SqliteCache.CreateForWatcher(temp.DatabasePath);
+        cache.Messages.Upsert(CacheRows.Message("m-1", text: "INC-16563 - [P2/CRM] … @CRM", mentionsMe: MentionsMeState.Personal));
+        cache.Messages.Upsert(CacheRows.Message("m-2", text: "инцидент починили"));
+
+        var found = cache.Messages.Search(
+            query: null, roomId: null, author: null, mentions: MentionsMeState.Personal, limit: 10);
+
+        Assert.Equal(["m-1"], found.Select(message => message.Id));
+    }
+
+    /// <summary>
+    /// The three states are told apart, not lumped into "marked somehow": @all and @here concern
+    /// the user without being addressed to him, which is the whole reason the column is not a
+    /// flag (SPEC §9).
+    /// </summary>
+    [Fact]
+    public void EveryoneAndPersonalAreDifferentAnswers()
+    {
+        using var temp = new TempCacheFile();
+        using var cache = SqliteCache.CreateForWatcher(temp.DatabasePath);
+        cache.Messages.Upsert(CacheRows.Message("m-1", text: "@CRM гляньте", mentionsMe: MentionsMeState.Personal));
+        cache.Messages.Upsert(CacheRows.Message("m-2", text: "@here релиз", mentionsMe: MentionsMeState.Everyone));
+
+        var found = cache.Messages.Search(
+            query: null, roomId: null, author: null, mentions: MentionsMeState.Everyone, limit: 10);
+
+        Assert.Equal(["m-2"], found.Select(message => message.Id));
+    }
+
+    /// <summary>All filters narrow together, the way room, query and author already do.</summary>
+    [Fact]
+    public void TheMentionsMarkNarrowsTogetherWithTheQuery()
+    {
+        using var temp = new TempCacheFile();
+        using var cache = SqliteCache.CreateForWatcher(temp.DatabasePath);
+        cache.Messages.Upsert(CacheRows.Message("m-1", text: "Отчёт за июль @CRM", mentionsMe: MentionsMeState.Personal));
+        cache.Messages.Upsert(CacheRows.Message("m-2", text: "Отчёт за июль"));
+        cache.Messages.Upsert(CacheRows.Message("m-3", text: "инцидент @CRM", mentionsMe: MentionsMeState.Personal));
+
+        var found = cache.Messages.Search(
+            "отчёт", roomId: null, author: null, mentions: MentionsMeState.Personal, limit: 10);
 
         Assert.Equal(["m-1"], found.Select(message => message.Id));
     }

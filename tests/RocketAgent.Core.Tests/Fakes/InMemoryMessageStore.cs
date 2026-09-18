@@ -80,11 +80,17 @@ internal sealed class InMemoryMessageStore : IMessageStore
     /// The .NET comparison folds Cyrillic case on its own — that is exactly the property
     /// SQLite's built-ins lack and the reason SPEC §4 moves the folding out of SQL.
     /// </summary>
-    public IReadOnlyList<CachedMessage> Search(string? query, string? roomId, string? author, int limit) =>
+    public IReadOnlyList<CachedMessage> Search(
+        string? query,
+        string? roomId,
+        string? author,
+        MentionsMeState? mentions,
+        int limit) =>
         _messages.Values
             .Where(m => roomId is null || m.RoomId == roomId)
             .Where(m => author is null
                 || string.Equals(m.Author, author, StringComparison.InvariantCultureIgnoreCase))
+            .Where(m => mentions is null || m.MentionsMe == mentions)
             .Where(m => query is null
                 || (m.Text is not null
                     && m.Text.Contains(query, StringComparison.InvariantCultureIgnoreCase)))

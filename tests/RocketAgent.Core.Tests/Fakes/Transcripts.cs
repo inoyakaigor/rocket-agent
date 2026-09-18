@@ -33,7 +33,8 @@ internal static class Transcripts
         string text,
         string author = "i.zviagintsev",
         DateTimeOffset? ts = null,
-        string? raw = null) => new()
+        string? raw = null,
+        MentionsMeState mentionsMe = MentionsMeState.None) => new()
         {
             Id = id,
             RoomId = RoomId,
@@ -41,6 +42,7 @@ internal static class Transcripts
             Ts = ts ?? AsOf.AddMinutes(-5),
             UpdatedAt = ts ?? AsOf.AddMinutes(-5),
             Text = text,
+            MentionsMe = mentionsMe,
 
             // The server response is normally beside the point here, but reactions live in it and
             // nowhere else (docs/bugs/20), so a test that renders them passes its own.

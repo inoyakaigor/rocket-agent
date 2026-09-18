@@ -175,7 +175,12 @@ public sealed class SqliteMessageStore : IMessageStore
         return reader.Read() ? Read(reader) : null;
     }
 
-    public IReadOnlyList<CachedMessage> Search(string? query, string? roomId, string? author, int limit)
+    public IReadOnlyList<CachedMessage> Search(
+        string? query,
+        string? roomId,
+        string? author,
+        MentionsMeState? mentions,
+        int limit)
     {
         using var command = _connection.CreateCommand();
 
@@ -194,6 +199,7 @@ public sealed class SqliteMessageStore : IMessageStore
             SELECT {Columns} FROM messages
             WHERE (@roomId IS NULL OR room_id = @roomId)
               AND (@author IS NULL OR {CacheFunctions.FoldName}(author) = {CacheFunctions.FoldName}(@author))
+              AND (@mentions IS NULL OR mentions_me = @mentions)
               AND (@pattern IS NULL
                    OR (text IS NOT NULL AND {CacheFunctions.FoldName}(text) LIKE @pattern ESCAPE '\'))
             ORDER BY ts DESC
@@ -202,6 +208,10 @@ public sealed class SqliteMessageStore : IMessageStore
 
         command.Parameters.AddWithValue("@roomId", roomId ?? (object)DBNull.Value);
         command.Parameters.AddWithValue("@author", author ?? (object)DBNull.Value);
+
+        // The column stores the number (SPEC §4), so the filter compares numbers; the word the
+        // caller passed was turned into the state on the surface.
+        command.Parameters.AddWithValue("@mentions", mentions is { } state ? (int)state : (object)DBNull.Value);
         command.Parameters.AddWithValue(
             "@pattern",
             query is null ? DBNull.Value : $"%{EscapeLike(CacheFunctions.Fold(query))}%");

@@ -462,7 +462,7 @@ public sealed class ReadOperations
         string? roomId,
         int limit,
         string? author = null,
-        MentionsMeState? mentions = null,
+        IReadOnlyList<MentionsMeState>? mentions = null,
         CancellationToken cancellationToken = default)
     {
         // By id or by either name, the same as every other read path (SPEC §4): an agent takes a
@@ -475,7 +475,7 @@ public sealed class ReadOperations
         // A room and a limit alone would be «последние N сообщений комнаты», which is what
         // get_history is for and answers better — it catches the tail up from the server first.
         // Refused rather than served, so the two operations never disagree about freshness.
-        if (query is null && author is null && mentions is null)
+        if (query is null && author is null && mentions is not { Count: > 0 })
         {
             throw new InvalidOperationException(
                 "search_messages needs a query, an author or a mentions_me state; "

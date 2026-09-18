@@ -84,13 +84,13 @@ internal sealed class InMemoryMessageStore : IMessageStore
         string? query,
         string? roomId,
         string? author,
-        MentionsMeState? mentions,
+        IReadOnlyList<MentionsMeState>? mentions,
         int limit) =>
         _messages.Values
             .Where(m => roomId is null || m.RoomId == roomId)
             .Where(m => author is null
                 || string.Equals(m.Author, author, StringComparison.InvariantCultureIgnoreCase))
-            .Where(m => mentions is null || m.MentionsMe == mentions)
+            .Where(m => mentions is not { Count: > 0 } || mentions.Contains(m.MentionsMe))
             .Where(m => query is null
                 || (m.Text is not null
                     && m.Text.Contains(query, StringComparison.InvariantCultureIgnoreCase)))

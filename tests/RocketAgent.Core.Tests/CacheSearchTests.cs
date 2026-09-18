@@ -179,7 +179,7 @@ public sealed class CacheSearchTests
         cache.Messages.Upsert(CacheRows.Message("m-2", text: "инцидент починили"));
 
         var found = cache.Messages.Search(
-            query: null, roomId: null, author: null, mentions: MentionsMeState.Personal, limit: 10);
+            query: null, roomId: null, author: null, mentions: [MentionsMeState.Personal], limit: 10);
 
         Assert.Equal(["m-1"], found.Select(message => message.Id));
     }
@@ -198,7 +198,7 @@ public sealed class CacheSearchTests
         cache.Messages.Upsert(CacheRows.Message("m-2", text: "@here релиз", mentionsMe: MentionsMeState.Everyone));
 
         var found = cache.Messages.Search(
-            query: null, roomId: null, author: null, mentions: MentionsMeState.Everyone, limit: 10);
+            query: null, roomId: null, author: null, mentions: [MentionsMeState.Everyone], limit: 10);
 
         Assert.Equal(["m-2"], found.Select(message => message.Id));
     }
@@ -214,9 +214,39 @@ public sealed class CacheSearchTests
         cache.Messages.Upsert(CacheRows.Message("m-3", text: "инцидент @CRM", mentionsMe: MentionsMeState.Personal));
 
         var found = cache.Messages.Search(
-            "отчёт", roomId: null, author: null, mentions: MentionsMeState.Personal, limit: 10);
+            "отчёт", roomId: null, author: null, mentions: [MentionsMeState.Personal], limit: 10);
 
         Assert.Equal(["m-1"], found.Select(message => message.Id));
+    }
+
+    /// <summary>
+    /// <c>any</c> is «помечено хоть как-нибудь» — the question «что тут меня вообще касалось»,
+    /// which includes the announcements to the whole channel. One call and one answer: asking it
+    /// as two would leave the caller merging two lists and two ceilings by hand.
+    /// </summary>
+    [Fact]
+    public void AnyTakesBothMarksAndLeavesTheRest()
+    {
+        using var temp = new TempCacheFile();
+        using var cache = SqliteCache.CreateForWatcher(temp.DatabasePath);
+        cache.Messages.Upsert(CacheRows.Message("m-1", ts: CacheRows.Ts, text: "@CRM гляньте", mentionsMe: MentionsMeState.Personal));
+        cache.Messages.Upsert(CacheRows.Message("m-2", ts: CacheRows.Ts.AddMinutes(1), text: "@here релиз", mentionsMe: MentionsMeState.Everyone));
+        cache.Messages.Upsert(CacheRows.Message("m-3", ts: CacheRows.Ts.AddMinutes(2), text: "чужая переписка"));
+
+        MentionsMeStates.TryParseFilter("any", out var any);
+        var found = cache.Messages.Search(query: null, roomId: null, author: null, mentions: any, limit: 10);
+
+        Assert.Equal(["m-1", "m-2"], found.Select(message => message.Id));
+    }
+
+    /// <summary>
+    /// And it is a filter word, not a state: nothing may write <c>any</c> into the column, so it
+    /// has no place in <see cref="MentionsMeState"/> and none in a rendered answer.
+    /// </summary>
+    [Fact]
+    public void AnyIsAFilterWordAndNotAColumnValue()
+    {
+        Assert.False(MentionsMeStates.TryParse("any", out _));
     }
 
     /// <summary>

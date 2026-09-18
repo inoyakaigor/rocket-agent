@@ -135,8 +135,9 @@ public sealed class McpSurface
                     "mentions",
                     "Только сообщения с этой пометкой: personal — адресовано пользователю "
                         + "лично, его команде, его треду или это личный чат; everyone — @all "
-                        + "или @here; none — не касается его. Так и спрашивают «меня тут "
-                        + "упоминали»: по тексту это не ищется, имени в нём может не быть.",
+                        + "или @here; any — и то и другое; none — не касается его. Так и "
+                        + "спрашивают «меня тут упоминали»: по тексту это не ищется, имени в "
+                        + "нём может не быть.",
                     required: false),
 
                 // SPEC §11 marks room with a question mark: a search over every room is the
@@ -585,16 +586,18 @@ public sealed class McpSurface
     }
 
     /// <summary>The <c>mentions</c> filter, by the same rule and in the same spelling (SPEC §9, §11).</summary>
-    private static MentionsMeState? Mentions(IReadOnlyDictionary<string, string?> arguments, string name)
+    private static IReadOnlyList<MentionsMeState>? Mentions(
+        IReadOnlyDictionary<string, string?> arguments,
+        string name)
     {
         if (Optional(arguments, name) is not { } value)
         {
             return null;
         }
 
-        return MentionsMeStates.TryParse(value, out var state)
-            ? state
-            : throw new InvalidOperationException($"argument '{name}' is not a mentions_me state: '{value}'");
+        return MentionsMeStates.TryParseFilter(value, out var states)
+            ? states
+            : throw new InvalidOperationException($"argument '{name}' is not a mentions_me filter: '{value}'");
     }
 
     /// <summary>The <c>attention</c> filter, by the same rule and in the same spelling (SPEC §4, §11).</summary>

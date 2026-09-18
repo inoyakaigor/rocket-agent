@@ -140,7 +140,7 @@ public sealed class SearchOperationTests
             query: null,
             roomId: RoomId,
             limit: 10,
-            mentions: MentionsMeState.Personal);
+            mentions: [MentionsMeState.Personal]);
 
         Assert.Equal(["m-1"], result.Messages.Select(message => message.Id));
     }

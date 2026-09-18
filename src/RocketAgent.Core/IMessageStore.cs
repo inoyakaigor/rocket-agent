@@ -72,12 +72,15 @@ public interface IMessageStore
     ///
     /// <paramref name="mentions"/> is the other half of that: «упоминали ли меня здесь». It
     /// cannot be asked any other way, and the case that proved it was a mention of a team the
-    /// user belongs to — the text then holds no name to search for at all (docs/bugs/21).
+    /// user belongs to — the text then holds no name to search for at all (docs/bugs/21). It is
+    /// a set of states, so that «помечено хоть как-нибудь» is one question and one answer rather
+    /// than two calls the caller merges by hand; an empty list is no filter, the same as
+    /// <c>null</c>.
     /// </summary>
     IReadOnlyList<CachedMessage> Search(
         string? query,
         string? roomId,
         string? author,
-        MentionsMeState? mentions,
+        IReadOnlyList<MentionsMeState>? mentions,
         int limit);
 }

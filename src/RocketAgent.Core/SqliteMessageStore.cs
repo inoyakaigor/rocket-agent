@@ -179,10 +179,17 @@ public sealed class SqliteMessageStore : IMessageStore
         string? query,
         string? roomId,
         string? author,
-        MentionsMeState? mentions,
+        IReadOnlyList<MentionsMeState>? mentions,
         int limit)
     {
         using var command = _connection.CreateCommand();
+
+        // The states are an enum, so the list is built rather than parameterised as one value —
+        // SQLite has no array parameter, and at most three numbers go in. Nothing from the
+        // caller reaches the text: a word became a state on the surface or the call was refused.
+        var marks = mentions is { Count: > 0 }
+            ? $"mentions_me IN ({string.Join(", ", mentions.Select((_, at) => $"@mentions{at}"))})"
+            : "1 = 1";
 
         // SPEC §4: the folding function does the work on both sides, so "Отчёт" is found by
         // "отчёт" — SQLite's own LIKE and lower() would only fold the ASCII half. Deleted rows
@@ -199,7 +206,7 @@ public sealed class SqliteMessageStore : IMessageStore
             SELECT {Columns} FROM messages
             WHERE (@roomId IS NULL OR room_id = @roomId)
               AND (@author IS NULL OR {CacheFunctions.FoldName}(author) = {CacheFunctions.FoldName}(@author))
-              AND (@mentions IS NULL OR mentions_me = @mentions)
+              AND {marks}
               AND (@pattern IS NULL
                    OR (text IS NOT NULL AND {CacheFunctions.FoldName}(text) LIKE @pattern ESCAPE '\'))
             ORDER BY ts DESC
@@ -210,8 +217,11 @@ public sealed class SqliteMessageStore : IMessageStore
         command.Parameters.AddWithValue("@author", author ?? (object)DBNull.Value);
 
         // The column stores the number (SPEC §4), so the filter compares numbers; the word the
-        // caller passed was turned into the state on the surface.
-        command.Parameters.AddWithValue("@mentions", mentions is { } state ? (int)state : (object)DBNull.Value);
+        // caller passed was turned into states on the surface.
+        for (var at = 0; at < (mentions?.Count ?? 0); at++)
+        {
+            command.Parameters.AddWithValue($"@mentions{at}", (int)mentions![at]);
+        }
         command.Parameters.AddWithValue(
             "@pattern",
             query is null ? DBNull.Value : $"%{EscapeLike(CacheFunctions.Fold(query))}%");

@@ -240,6 +240,69 @@ public sealed class McpRegistrationCommandTests
     }
 
     /// <summary>Both applications present on this machine, with no config file yet.</summary>
+    /// <summary>
+    /// docs/bugs/19 — the server was renamed to name the system, and an install clears what the
+    /// old name left behind. Left alone, the client would list both entries, the agent would see
+    /// every operation twice under two names, and the stale one would still point at whatever
+    /// path the older command wrote.
+    /// </summary>
+    [Fact]
+    public void InstallRemovesTheRegistrationTheOldNameLeftBehind()
+    {
+        using var root = new TempDataRoot();
+        var hosts = Present(root);
+
+        Run(hosts, McpRegistrationCommand.InstallName);
+        foreach (var host in hosts)
+        {
+            File.WriteAllText(
+                host.ConfigPath,
+                File.ReadAllText(host.ConfigPath)
+                    .Replace(
+                        McpRegistrationCommand.ServerName,
+                        McpRegistrationCommand.LegacyNames[0],
+                        StringComparison.Ordinal));
+        }
+
+        Run(hosts, McpRegistrationCommand.InstallName);
+
+        Assert.All(hosts, host => Assert.DoesNotContain(
+            McpRegistrationCommand.LegacyNames[0],
+            File.ReadAllText(host.ConfigPath),
+            StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// And the new name is there afterwards: a clean-up that took the old entry and registered
+    /// nothing would leave the human with no server at all.
+    /// </summary>
+    [Fact]
+    public void InstallLeavesTheNewNameRegisteredAfterClearingTheOldOne()
+    {
+        using var root = new TempDataRoot();
+        var hosts = Present(root);
+
+        Run(hosts, McpRegistrationCommand.InstallName);
+        Run(hosts, McpRegistrationCommand.InstallName);
+
+        Assert.All(hosts, host => Assert.Contains(
+            McpRegistrationCommand.ServerName,
+            File.ReadAllText(host.ConfigPath),
+            StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// The name says which system, not which program of ours. It is the prefix of every tool
+    /// name in the agent's starting list, and with deferred tools that prefix is all it has
+    /// before it searches (docs/bugs/19).
+    /// </summary>
+    [Fact]
+    public void BothRegisteredNamesNameTheSystem()
+    {
+        Assert.StartsWith("rocket-chat", McpRegistrationCommand.ServerName, StringComparison.Ordinal);
+        Assert.StartsWith("rocket-chat", McpRegistrationCommand.DebugServerName, StringComparison.Ordinal);
+    }
+
     private static IReadOnlyList<McpHost> Present(TempDataRoot root)
     {
         var hosts = McpHosts.For(HostPlatform.Windows, root.Root);

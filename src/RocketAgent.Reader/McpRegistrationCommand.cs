@@ -20,11 +20,19 @@ public sealed class McpRegistrationCommand
     public const string UninstallName = "uninstall";
 
     /// <summary>
-    /// What the registration is called in the client's list. Stable, because it is what a human
-    /// sees beside the tools and what he would type to remove it by hand — renaming it later
-    /// would leave the old entry behind in every config the command has already written.
+    /// What the registration is called in the client's list — and, before anything else, the
+    /// prefix of every tool name the agent sees in its starting list: <c>mcp__rocket-chat__…</c>.
+    ///
+    /// It names the system and not our utility, which is docs/bugs/19: the tools are deferred,
+    /// so until something searches for them their names are all the agent has, and
+    /// <c>rocket-agent</c> reads as the name of a program rather than as the place the team's
+    /// correspondence lives. Measured twice — two work sessions asked about «чат по задаче» and
+    /// neither reached Rocket.Chat, the second without so much as a search.
+    ///
+    /// Renaming leaves the old entry behind in every config already written, so
+    /// <see cref="LegacyNames"/> exists and <c>install</c> clears them.
     /// </summary>
-    public const string ServerName = "rocket-agent";
+    public const string ServerName = "rocket-chat";
 
     /// <summary>
     /// The development build's own name, so the two registrations sit side by side instead of
@@ -33,7 +41,18 @@ public sealed class McpRegistrationCommand
     /// the middle of a session — one name for both would mean every rebuild broke the working
     /// one under his hands.
     /// </summary>
-    public const string DebugServerName = "rocket-agent-debug";
+    public const string DebugServerName = "rocket-chat-debug";
+
+    /// <summary>
+    /// What the registrations were called before docs/bugs/19. An <c>install</c> removes them on
+    /// its way in: left alone, the client would offer both sets of tools, the agent would see
+    /// one operation twice under two names, and the stale entry would still point at whatever
+    /// path the old command wrote.
+    ///
+    /// The pair is kept rather than erased from the code, because a config written by an older
+    /// build outlives the build that wrote it.
+    /// </summary>
+    public static IReadOnlyList<string> LegacyNames { get; } = ["rocket-agent", "rocket-agent-debug"];
 
     /// <summary>SPEC §11: zero on success, non-zero on a refusal.</summary>
     private const int Success = 0;
@@ -100,6 +119,19 @@ public sealed class McpRegistrationCommand
         // Which binary is registered is settled by which binary was run, the way the watcher's
         // autostart settles it: the flag chooses the name and the arguments, never the path.
         var name = debug ? DebugServerName : ServerName;
+
+        // The rename of docs/bugs/19 reaches an existing config only here: an install clears
+        // what the old name left behind first, so the client never lists one server twice.
+        if (installing.Value)
+        {
+            foreach (var host in _hosts)
+            {
+                foreach (var legacy in LegacyNames)
+                {
+                    McpConfigFile.Remove(host, legacy);
+                }
+            }
+        }
 
         var reports = _hosts
             .Select(host => installing.Value

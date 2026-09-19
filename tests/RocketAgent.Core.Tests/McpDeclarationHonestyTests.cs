@@ -115,6 +115,26 @@ public sealed class McpDeclarationHonestyTests
     private static McpSurface Surface(TestWorld world) => new(world.Operations, world.Settings);
 
     /// <summary>A fresh room holding one message, which is also a thread root and a file owner.</summary>
+    /// <summary>
+    /// docs/bugs/19 — every tool that reads the chat says which system it reads. The description
+    /// is what an agent decides by, and twice in a row a work session was asked about «чат по
+    /// задаче» and never reached Rocket.Chat: «список комнат кэша» did not read as the place the
+    /// team's correspondence lives.
+    /// </summary>
+    [Fact]
+    public void EveryChatToolNamesRocketChatInItsDescription()
+    {
+        string[] chatTools = ["list_rooms", "get_history", "get_thread", "search_messages", "resolve_message", "get_file"];
+
+        var silent = new McpSurface(WorldWithOneRoom().Operations, new WatcherSettings()).Tools
+            .Where(tool => chatTools.Contains(tool.Name, StringComparer.Ordinal))
+            .Where(tool => !tool.Description.Contains("Rocket.Chat", StringComparison.Ordinal))
+            .Select(tool => tool.Name)
+            .ToList();
+
+        Assert.Empty(silent);
+    }
+
     private static TestWorld WorldWithOneRoom()
     {
         var world = new TestWorld();

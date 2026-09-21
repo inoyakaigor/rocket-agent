@@ -336,6 +336,10 @@ public sealed class ProcessAgentRunner : IAgentRunner
     {
         var (file, arguments) = Split(command);
 
+        // SPEC §3: the command is written the way it is typed in a terminal, so the name is
+        // resolved the way a shell resolves it — see ExecutablePath for what happens otherwise.
+        var program = ExecutablePath.Resolve(file);
+
         // SPEC §3: the prompt goes to stdin unless the command says where to put it. Measured on
         // a tool that documents piped stdin and does not see it: `cline --json` answered «JSON
         // output mode requires a prompt argument or piped stdin» to a pipe it was given, and
@@ -345,6 +349,24 @@ public sealed class ProcessAgentRunner : IAgentRunner
 
         if (!piped)
         {
+            // A batch wrapper cannot carry this prompt, and it loses the rest of it in silence —
+            // which is worse than refusing. Measured: a .cmd forwarding %* to node received a
+            // quoted three-line argument and passed on the first line alone, because cmd.exe
+            // re-reads the command line and a newline ends a command there. The classifier then
+            // got the instructions without the message and answered that no message was given.
+            //
+            // The way out is to skip the wrapper: an npm shim is node plus a script, and naming
+            // those two directly keeps cmd.exe out of it.
+            if (Batch(program) && prompt.Contains('\n', StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException(
+                    $"'{Path.GetFileName(program)}' is a batch wrapper, and cmd.exe cuts a "
+                    + $"multi-line argument at the first line — so {PromptPlaceholder} cannot "
+                    + "reach it whole. Point the command at the program itself (for an npm tool, "
+                    + "node plus the script under node_modules), or drop the placeholder and let "
+                    + "the prompt go to stdin");
+            }
+
             arguments = arguments.Replace(PromptPlaceholder, Quote(prompt), StringComparison.Ordinal);
 
             // A command line is a fixed-size buffer on Windows — 32767 characters including the
@@ -361,9 +383,7 @@ public sealed class ProcessAgentRunner : IAgentRunner
             }
         }
 
-        // SPEC §3: the command is written the way it is typed in a terminal, so the name is
-        // resolved the way a shell resolves it — see ExecutablePath for what happens otherwise.
-        var start = new ProcessStartInfo(ExecutablePath.Resolve(file), arguments)
+        var start = new ProcessStartInfo(program, arguments)
         {
             RedirectStandardInput = true,
             RedirectStandardOutput = true,
@@ -444,6 +464,18 @@ public sealed class ProcessAgentRunner : IAgentRunner
     /// which is resolved to a full one (<see cref="ExecutablePath"/>).
     /// </summary>
     public const int ArgumentsMaxChars = 32000;
+
+    /// <summary>
+    /// Whether the program is a batch wrapper — the one kind that cannot be given a multi-line
+    /// argument, because <c>cmd.exe</c> re-reads the command line and a newline ends a command
+    /// there.
+    ///
+    /// Public for the same reason <see cref="Quote"/> is: it is decidable from the name alone.
+    /// </summary>
+    public static bool Batch(string program) =>
+        Path.GetExtension(program) is { Length: > 0 } extension
+        && (extension.Equals(".cmd", StringComparison.OrdinalIgnoreCase)
+            || extension.Equals(".bat", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// One argument, quoted the way a command line wants it: the prompt is multi-line and holds

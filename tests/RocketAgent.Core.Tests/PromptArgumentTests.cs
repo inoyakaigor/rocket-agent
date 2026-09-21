@@ -27,6 +27,24 @@ public sealed class PromptArgumentTests
     }
 
     /// <summary>
+    /// A batch wrapper is the one program that cannot be handed this prompt: cmd.exe re-reads
+    /// the command line, and a newline ends a command there. Measured — a <c>.cmd</c> forwarding
+    /// its arguments to node was given a quoted three-line argument and passed on the first line
+    /// alone, so the classifier got the instructions without the message and answered that no
+    /// message had been given.
+    /// </summary>
+    [Theory]
+    [InlineData(@"C:\Users\x\AppData\Roaming\npm\cline.cmd", true)]
+    [InlineData("wrapper.BAT", true)]
+    [InlineData("claude.exe", false)]
+    [InlineData("node", false)]
+    [InlineData("/usr/local/bin/cline", false)]
+    public void ABatchWrapperIsRecognisedByItsExtension(string program, bool batch)
+    {
+        Assert.Equal(batch, ProcessAgentRunner.Batch(program));
+    }
+
+    /// <summary>
     /// The placeholder is spelled the way it is written in <c>settings.ini</c>, and the constant
     /// is what both the substitution and the refusal name — a second spelling would be a setting
     /// that silently does nothing.

@@ -25,7 +25,11 @@ public sealed class ProcessCommandLauncher : ICommandLauncher
     /// </summary>
     public async Task<int> RunAsync(ExternalCommand command, CancellationToken cancellationToken = default)
     {
-        var start = new ProcessStartInfo(command.FileName)
+        // Resolved like a shell resolves it, the same as the agent's own command (SPEC §3):
+        // these names are ours rather than the user's, so today every one of them is an .exe or
+        // a real binary — but a tool that ships as a .cmd would fail here for a reason that has
+        // nothing to do with the tool.
+        var start = new ProcessStartInfo(ExecutablePath.Resolve(command.FileName))
         {
             RedirectStandardOutput = true,
             RedirectStandardError = true,

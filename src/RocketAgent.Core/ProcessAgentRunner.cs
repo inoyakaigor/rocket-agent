@@ -335,7 +335,9 @@ public sealed class ProcessAgentRunner : IAgentRunner
     {
         var (file, arguments) = Split(command);
 
-        var start = new ProcessStartInfo(file, arguments)
+        // SPEC §3: the command is written the way it is typed in a terminal, so the name is
+        // resolved the way a shell resolves it — see ExecutablePath for what happens otherwise.
+        var start = new ProcessStartInfo(ExecutablePath.Resolve(file), arguments)
         {
             RedirectStandardInput = true,
             RedirectStandardOutput = true,
@@ -400,6 +402,15 @@ public sealed class ProcessAgentRunner : IAgentRunner
     private static (string File, string Arguments) Split(string command)
     {
         var trimmed = command.Trim();
+
+        // A quoted first word, the way a shell takes it: the program sits under a path with a
+        // space in it, so the first space is not where the command ends. Without this the only
+        // way to configure such a program is not to have one.
+        if (trimmed.StartsWith('"') && trimmed.IndexOf('"', 1) is var closing && closing > 1)
+        {
+            return (trimmed[1..closing], trimmed[(closing + 1)..].TrimStart());
+        }
+
         var space = trimmed.IndexOf(' ', StringComparison.Ordinal);
 
         return space < 0

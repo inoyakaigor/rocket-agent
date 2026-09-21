@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
@@ -335,6 +336,31 @@ public sealed class ProcessAgentRunner : IAgentRunner
     {
         var (file, arguments) = Split(command);
 
+        // SPEC §3: the prompt goes to stdin unless the command says where to put it. Measured on
+        // a tool that documents piped stdin and does not see it: `cline --json` answered «JSON
+        // output mode requires a prompt argument or piped stdin» to a pipe it was given, and
+        // took the same prompt as an argument without complaint. A placeholder is the only way
+        // for the user to say that, and it costs nothing to the commands that read stdin.
+        var piped = !arguments.Contains(PromptPlaceholder, StringComparison.Ordinal);
+
+        if (!piped)
+        {
+            arguments = arguments.Replace(PromptPlaceholder, Quote(prompt), StringComparison.Ordinal);
+
+            // A command line is a fixed-size buffer on Windows — 32767 characters including the
+            // program — and the prompt carries a whole conversation (SPEC §10). Refused with a
+            // sentence naming the way out, because the system's own error for this is «The
+            // filename or extension is too long», which points at neither the prompt nor the
+            // setting.
+            if (arguments.Length > ArgumentsMaxChars)
+            {
+                throw new InvalidOperationException(
+                    $"the prompt does not fit a command line ({arguments.Length.ToString(CultureInfo.InvariantCulture)} "
+                    + $"characters, the limit is {ArgumentsMaxChars.ToString(CultureInfo.InvariantCulture)}) — "
+                    + $"drop {PromptPlaceholder} from the command and the prompt goes to stdin instead");
+            }
+        }
+
         // SPEC §3: the command is written the way it is typed in a terminal, so the name is
         // resolved the way a shell resolves it — see ExecutablePath for what happens otherwise.
         var start = new ProcessStartInfo(ExecutablePath.Resolve(file), arguments)
@@ -363,7 +389,13 @@ public sealed class ProcessAgentRunner : IAgentRunner
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(_timeout);
 
-        await process.StandardInput.WriteAsync(prompt.AsMemory(), deadline.Token);
+        if (piped)
+        {
+            await process.StandardInput.WriteAsync(prompt.AsMemory(), deadline.Token);
+        }
+
+        // Closed either way: a command that waits on end of input would otherwise sit there
+        // until the timeout, having already been given the prompt on its command line.
         process.StandardInput.Close();
 
         // Both pipes are drained before waiting: a command that fills the error pipe while
@@ -399,6 +431,60 @@ public sealed class ProcessAgentRunner : IAgentRunner
     /// <c>settings.ini</c> is the user's own file, and a parser of our own would only differ
     /// from what he sees in the shell.
     /// </summary>
+    /// <summary>
+    /// Where the prompt goes in the command line, when the command wants it there rather than on
+    /// stdin (SPEC §3). Spelled with braces because that is what such a placeholder looks like
+    /// everywhere else, and it cannot collide with an option name.
+    /// </summary>
+    public const string PromptPlaceholder = "{prompt}";
+
+    /// <summary>
+    /// The widest argument line we will build. Windows takes 32767 characters including the
+    /// program and its terminator; the rest of the room is left for the path of the program,
+    /// which is resolved to a full one (<see cref="ExecutablePath"/>).
+    /// </summary>
+    public const int ArgumentsMaxChars = 32000;
+
+    /// <summary>
+    /// One argument, quoted the way a command line wants it: the prompt is multi-line and holds
+    /// quotes of its own, and both survive inside one argument only like this. The rule is the
+    /// Windows one — a backslash matters only before a quote or at the end — and it is also what
+    /// .NET applies when it parses this string into an argv elsewhere.
+    ///
+    /// Public for the same reason <see cref="Verdict"/> is: this half is decidable without
+    /// starting a process, and the half that needs one cannot be tested at all.
+    /// </summary>
+    public static string Quote(string argument)
+    {
+        var quoted = new StringBuilder("\"");
+        var backslashes = 0;
+
+        foreach (var character in argument)
+        {
+            switch (character)
+            {
+                case '\\':
+                    backslashes++;
+                    break;
+
+                case '"':
+                    // Doubled, so that they stay backslashes rather than escaping the quote we
+                    // are about to write ourselves.
+                    quoted.Append('\\', (backslashes * 2) + 1).Append('"');
+                    backslashes = 0;
+                    break;
+
+                default:
+                    quoted.Append('\\', backslashes).Append(character);
+                    backslashes = 0;
+                    break;
+            }
+        }
+
+        // The run before the closing quote is doubled for the same reason.
+        return quoted.Append('\\', backslashes * 2).Append('"').ToString();
+    }
+
     private static (string File, string Arguments) Split(string command)
     {
         var trimmed = command.Trim();
@@ -443,23 +529,97 @@ public sealed class ProcessAgentRunner : IAgentRunner
     {
         malformed = null;
 
-        var start = text.IndexOf('{', StringComparison.Ordinal);
-        var end = text.LastIndexOf('}');
+        // Right to left, and one object at a time rather than "the first brace to the last one".
+        // A command is free to print its own reasoning before the answer, and a model reasoning
+        // about JSON writes braces while it does it — measured on a tool whose thinking read
+        // «The JSON should be: {"category":"notice"…}» above the object it then printed. The
+        // slice between the outermost braces of such an output is not JSON at all, so the
+        // answer was reported as malformed while it sat there in plain sight.
+        //
+        // The last object wins because it is the answer: whatever came before it was the working
+        // out. Objects that parse but carry neither a category nor a wrapper's payload are
+        // stepped over — that is what the streaming output of a per-token reporter looks like.
+        var bytes = Encoding.UTF8.GetBytes(text);
+        JsonDocument? parsed = null;
 
-        if (start < 0 || end < start)
+        for (var at = bytes.Length - 1; at >= 0; at--)
         {
-            return null;
+            if (bytes[at] != (byte)'{')
+            {
+                continue;
+            }
+
+            if (!TryObject(bytes.AsSpan(at), out var document, out var failure))
+            {
+                // Remembered, but only until something does parse: a brace inside prose is the
+                // common case here, and reporting the first one as the reason would name the
+                // reasoning rather than the answer.
+                malformed ??= failure;
+                continue;
+            }
+
+            if (ReadString(document.RootElement, "category") is not null
+                || ReadString(document.RootElement, "result") is not null)
+            {
+                parsed?.Dispose();
+                malformed = null;
+                return document;
+            }
+
+            // Kept as the fallback so the diagnosis below can be about a real object — «answered
+            // without a category» says more than «did not answer with JSON».
+            if (parsed is null)
+            {
+                parsed = document;
+            }
+            else
+            {
+                document.Dispose();
+            }
         }
+
+        if (parsed is not null)
+        {
+            malformed = null;
+        }
+
+        return parsed;
+    }
+
+    /// <summary>
+    /// One JSON object read from the start of <paramref name="utf8"/>, ignoring whatever follows
+    /// it. <see cref="Utf8JsonReader"/> stops at the end of the value, which is what makes this
+    /// work on output that holds several objects, or an object with prose after it.
+    /// </summary>
+    private static bool TryObject(
+        ReadOnlySpan<byte> utf8,
+        [NotNullWhen(true)] out JsonDocument? document,
+        out JsonException? malformed)
+    {
+        malformed = null;
 
         try
         {
-            return JsonDocument.Parse(text[start..(end + 1)]);
+            var reader = new Utf8JsonReader(utf8, new JsonReaderOptions { AllowTrailingCommas = true });
+
+            if (JsonDocument.TryParseValue(ref reader, out var value))
+            {
+                if (value.RootElement.ValueKind == JsonValueKind.Object)
+                {
+                    document = value;
+                    return true;
+                }
+
+                value.Dispose();
+            }
         }
         catch (JsonException failure)
         {
             malformed = failure;
-            return null;
         }
+
+        document = null;
+        return false;
     }
 
     private static InvalidOperationException NotJson(string text, Exception? cause) =>

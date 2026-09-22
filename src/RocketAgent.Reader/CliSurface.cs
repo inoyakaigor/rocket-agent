@@ -173,7 +173,7 @@ public sealed class CliSurface
                 await _operations.SearchMessagesAsync(
                     Optional(arguments, "query"),
                     Optional(arguments, "room"),
-                    Count(arguments, "limit"),
+                    Cap(arguments, "limit") ?? int.MaxValue,
                     Optional(arguments, "author"),
                     Mentions(arguments, "mentions"),
                     cancellationToken)),

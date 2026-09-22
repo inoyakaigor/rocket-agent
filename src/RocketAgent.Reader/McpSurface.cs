@@ -153,7 +153,10 @@ public sealed class McpSurface
                 // SPEC §11 marks room with a question mark: a search over every room is the
                 // default, and demanding a room here would take that default away.
                 Argument("room", "Ограничить поиск одной комнатой. По умолчанию — по всем.", required: false),
-                Argument("limit", "Сколько совпадений вернуть.", required: true),
+                Argument(
+                    "limit",
+                    "Сколько совпадений вернуть. Без него — сколько поместится в ответ.",
+                    required: false),
             ],
         },
         new McpToolDescriptor
@@ -247,7 +250,7 @@ public sealed class McpSurface
                     await _operations.SearchMessagesAsync(
                         Optional(arguments, "query"),
                         Optional(arguments, "room"),
-                        Count(arguments, "limit"),
+                        Cap(arguments, "limit") ?? int.MaxValue,
                         Optional(arguments, "author"),
                         Mentions(arguments, "mentions"),
                         cancellationToken)),

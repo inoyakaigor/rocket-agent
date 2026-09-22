@@ -30,6 +30,24 @@ public static class Program
         // stderr would be a watcher that is simply absent for the rest of the day.
         using var log = new FileLogSink(FileLogSink.PathUnder(root));
 
+        // SPEC §2: this project builds twice, and only one of the two can show a toast. Started
+        // from the other folder on Windows, the watcher works in every respect but the one a
+        // person notices — it collects, it classifies, and it says nothing. The complaint then
+        // is «уведомлений нет», which points at the rooms and the marking rather than at the
+        // binary. Refused here instead, once, before anything is read or written.
+        if (!WatcherPlatform.ToastsAvailable && HostSystem.Current == HostPlatform.Windows)
+        {
+            // Into the log as well as onto stderr: a Scheduled Task started this with no console
+            // anybody reads, and a refusal only stderr saw is a watcher that is simply absent.
+            const string refusal =
+                "this is the framework-neutral build and it has no Windows toast in it — "
+                + "run the one from bin\\<configuration>\\net10.0-windows10.0.19041.0 instead";
+
+            log.Write(LogLevel.Error, refusal);
+
+            return Answer(new WatcherCliResult { ExitCode = 1, Stderr = refusal });
+        }
+
         try
         {
             // The route is the first word alone (SPEC §11): set-room, install and uninstall are

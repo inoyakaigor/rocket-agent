@@ -14,6 +14,23 @@ using RocketAgent.Core;
 public static class WatcherPlatform
 {
     /// <summary>
+    /// Whether this build carries the native toast API at all — false in the framework-neutral
+    /// build of the two this project produces (SPEC §2). It is a property of the binary and not
+    /// of the machine: the same source compiled for the windows framework answers true.
+    ///
+    /// It exists because the two builds are told apart by a folder name and nothing else. A
+    /// watcher started from the wrong one collects messages perfectly and raises no toast, and
+    /// says so only in the log, one line per notification — which reads as «уведомлений нет» and
+    /// not as «этот бинарник их не умеет». Measured: that is exactly how a live run went.
+    /// </summary>
+    public static bool ToastsAvailable =>
+#if WINDOWS
+        true;
+#else
+        false;
+#endif
+
+    /// <summary>
     /// The toast tool of SPEC §2: the native API on Windows, <c>osascript</c> on macOS,
     /// <c>notify-send</c> on Linux.
     ///

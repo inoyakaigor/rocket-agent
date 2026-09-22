@@ -190,6 +190,20 @@ public sealed class ToastDeliveryTests
     /// never says a word, and this test assembly targets <c>net10.0</c>, so it holds exactly that
     /// build.
     /// </summary>
+    /// <summary>
+    /// SPEC §2: a build says whether it carries the toast at all, and the framework-neutral one
+    /// says no. That answer is what the watcher refuses to start on, so a person cannot run the
+    /// wrong binary on Windows and be told about it one log line per notification — which is how
+    /// a live run went: it collected, it classified, and it never made a sound.
+    ///
+    /// This assembly targets net10.0, so the build it holds is exactly that one.
+    /// </summary>
+    [Fact]
+    public void TheFrameworkNeutralBuildSaysItHasNoToast()
+    {
+        Assert.False(WatcherPlatform.ToastsAvailable);
+    }
+
     [Fact]
     public async Task WindowsToastRefusesLoudlyOnABuildWithoutTheWindowsApi()
     {

@@ -46,4 +46,15 @@
     </EmbeddedResource>
   </ItemGroup>
 
+  <!--
+    docs/bugs/15: the settings.ini an installation writes when there is none. Embedded for the
+    same reason as everything else in assets\ — a single-file publish has no folder beside the
+    executable, so a template read from the source tree is one only a developer has.
+  -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\assets\settings-template.ini">
+      <LogicalName>RocketAgent.Core.assets.settings-template.ini</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
+
 </Project>

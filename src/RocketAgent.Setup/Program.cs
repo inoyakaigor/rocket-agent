@@ -66,7 +66,26 @@ public static class Program
 
         var written = ProductCopy.Copy(from, root);
 
+        // The settings live with the data and not with the programs (SPEC §2): an update
+        // replaces the folder the binaries are in, and the file holding the token must not be in
+        // the way of that.
+        var settings = CachePaths.SettingsFile(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData));
+
+        var fresh = SettingsTemplate.WriteIfAbsent(settings);
+
         Console.WriteLine($"установлено в {root}: файлов {written.Count}");
+        Console.WriteLine(fresh
+            ? $"настройки написаны: {settings}"
+            : $"настройки уже есть, не тронуты: {settings}");
+
+        if (fresh)
+        {
+            Console.WriteLine();
+            Console.WriteLine("впишите в них token — без него клиент не стартует;");
+            Console.WriteLine("My Account -> Personal Access Tokens в Rocket.Chat.");
+        }
+
         Console.WriteLine();
         Console.WriteLine("дальше — регистрация MCP-сервера, и её делает человек:");
         Console.WriteLine("  1. закрыть Claude Desktop полностью");

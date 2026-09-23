@@ -519,6 +519,10 @@ public sealed class ReadOperations
                 Author = cached.Author,
                 Ts = cached.Ts,
                 Text = cached.Text,
+
+                // docs/bugs/24: a forward's body is a bare link, and what it forwards is the
+                // answer the caller came for.
+                Quote = cached.Quote,
                 From = ResolvedFrom.Cache,
                 Freshness = Freshness(cached.RoomId, TranscriptSource.Cache),
             };
@@ -557,6 +561,7 @@ public sealed class ReadOperations
                 Author = message.Author,
                 Ts = message.Ts,
                 Text = message.Text,
+                Quote = MessageQuote.Of(message.Raw),
                 From = ResolvedFrom.Server,
                 Freshness = Freshness(message.RoomId, TranscriptSource.Server),
             };

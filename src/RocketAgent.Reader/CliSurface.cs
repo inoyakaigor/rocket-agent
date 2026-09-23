@@ -335,6 +335,7 @@ public sealed class CliSurface
                 // of Ts would invent that mark.
                 UpdatedAt = resolved.Ts,
                 Text = resolved.Text,
+                Quote = resolved.Quote,
                 Raw = string.Empty,
             },
         ],

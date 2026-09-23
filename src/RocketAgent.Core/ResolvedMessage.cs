@@ -19,6 +19,13 @@ public sealed record ResolvedMessage
 
     public string? Text { get; init; }
 
+    /// <summary>
+    /// What that message forwards, when it forwards something (docs/bugs/24). Carried on the
+    /// answer because this operation builds its row out of these fields and has no <c>raw</c> to
+    /// read — and a forward without it is the empty link it started as.
+    /// </summary>
+    public string? Quote { get; init; }
+
     public required ResolvedFrom From { get; init; }
 
     public required RoomFreshness Freshness { get; init; }

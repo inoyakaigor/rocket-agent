@@ -32,6 +32,13 @@ public static class OutputFormat
     /// <summary>Indent of a message body — two spaces, which is what makes the parse unambiguous.</summary>
     public const string BodyIndent = "  ";
 
+    /// <summary>
+    /// Opens a line of what the message forwards (docs/bugs/24). The sign every reader already
+    /// knows for somebody else's words, and it sits <b>inside</b> the body indent, so the record
+    /// is still read back by that indent alone (SPEC §11).
+    /// </summary>
+    public const string QuoteMark = "> ";
+
     /// <summary>Stands in for a value the cache does not have — a bound never read, for instance.</summary>
     private const string Absent = "—";
 
@@ -228,6 +235,20 @@ public static class OutputFormat
             foreach (var line in body.Split('\n'))
             {
                 block.Append('\n').Append(BodyIndent).Append(line.TrimEnd('\r'));
+            }
+        }
+
+        // What the message forwards, under the body and marked as somebody else's words
+        // (docs/bugs/24). A forward has no body worth reading — Rocket.Chat writes it as a bare
+        // link — so without this the record was an empty line with a URL in it.
+        //
+        // Still under the two-space indent of the body: a record is read back by that indent
+        // alone (SPEC §11), and a line that broke it would split the record in two.
+        if (message.Quote is { } quote)
+        {
+            foreach (var line in quote.Split('\n'))
+            {
+                block.Append('\n').Append(BodyIndent).Append(QuoteMark).Append(line.TrimEnd('\r'));
             }
         }
 

@@ -3,6 +3,8 @@ namespace RocketAgent.Core;
 /// <summary>One row of the <c>messages</c> table (SPEC §4).</summary>
 public sealed record CachedMessage
 {
+    private readonly string? _quote;
+
     public required string Id { get; init; }
 
     public required string RoomId { get; init; }
@@ -58,6 +60,26 @@ public sealed record CachedMessage
     /// seeing nothing at all. That is exactly what happened.
     /// </summary>
     public string? Reactions => MessageReactions.Of(Raw);
+
+    /// <summary>
+    /// What this message quotes — the author, the moment and the text of the message it forwards
+    /// (docs/bugs/24). <c>null</c> when it quotes nothing.
+    ///
+    /// On the row for the same reason as <see cref="Reactions"/>: the two surfaces of §11 share
+    /// no renderer, and a forward whose whole body is <c>[ ](…?msg=…)</c> reached both of them
+    /// as an empty line.
+    ///
+    /// Settable, unlike <see cref="Reactions"/>, and that is not a convenience: the row
+    /// <c>resolve_message</c> hands the renderer is assembled from an answer rather than read
+    /// from the table, and it has no <see cref="Raw"/> to derive anything from (SPEC §7). Given
+    /// nothing, the property still answers off <see cref="Raw"/>, so every row that came out of
+    /// the cache behaves as before.
+    /// </summary>
+    public string? Quote
+    {
+        get => _quote ?? MessageQuote.Of(Raw);
+        init => _quote = value;
+    }
 
     /// <summary>
     /// The row as it is written from a server response — the same mapping for the delta and

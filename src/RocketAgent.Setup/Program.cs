@@ -86,6 +86,14 @@ public static class Program
             Console.WriteLine("My Account -> Personal Access Tokens в Rocket.Chat.");
         }
 
+        // docs/bugs/19: a skill that lives in the project folder does not exist for the session
+        // that needs it, and the sessions that need these are opened somewhere else entirely.
+        var skills = SkillLayout.Install(Home());
+
+        Console.WriteLine(skills.Count > 0
+            ? $"скиллы разложены в {SkillLayout.FolderUnder(Home())}: {skills.Count} из {SkillLayout.Names.Count}"
+            : $"скиллы уже на месте, не тронуты: {SkillLayout.FolderUnder(Home())}");
+
         Console.WriteLine();
         Console.WriteLine("дальше — регистрация MCP-сервера, и её делает человек:");
         Console.WriteLine("  1. закрыть Claude Desktop полностью");
@@ -97,6 +105,13 @@ public static class Program
 
         return Success;
     }
+
+    /// <summary>
+    /// The person's home folder, where their own skills live. Taken from the environment and not
+    /// from a setting: this is the one place a client looks, on all three systems.
+    /// </summary>
+    private static string Home() =>
+        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
 
     /// <summary>The folder this program is running from — where its own build was shipped.</summary>
     private static string Folder() =>

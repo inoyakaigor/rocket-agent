@@ -57,4 +57,22 @@
     </EmbeddedResource>
   </ItemGroup>
 
+  <!--
+    docs/bugs/15, docs/bugs/19: the skills, taken from the project's own .claude\skills\ so that
+    what ships is what this repository uses — a second copy under assets\ would be two texts
+    drifting apart. They are embedded because a skill visible only inside the project folder does
+    not exist for the session that needs it, and that cost two wrong answers.
+  -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\.claude\skills\rocket-digest\SKILL.md">
+      <LogicalName>RocketAgent.Core.assets.skills.rocket-digest.SKILL.md</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\..\.claude\skills\rocket-runs\SKILL.md">
+      <LogicalName>RocketAgent.Core.assets.skills.rocket-runs.SKILL.md</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\..\.claude\skills\rocket-triage\SKILL.md">
+      <LogicalName>RocketAgent.Core.assets.skills.rocket-triage.SKILL.md</LogicalName>
+    </EmbeddedResource>
+  </ItemGroup>
+
 </Project>

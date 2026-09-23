@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!--
+      One framework and no Windows one: this program copies files and writes text, and nothing in
+      it touches the toast API that makes the watcher build twice (SPEC §2).
+    -->
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>rocket-setup</AssemblyName>
+    <RootNamespace>RocketAgent.Setup</RootNamespace>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <ApplicationIcon>..\..\assets\icon.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\RocketAgent.Core\RocketAgent.Core.csproj" />
+  </ItemGroup>
+
+</Project>

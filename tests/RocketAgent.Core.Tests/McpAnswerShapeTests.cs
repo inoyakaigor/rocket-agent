@@ -235,6 +235,33 @@ public sealed class McpAnswerShapeTests
         Assert.Null(MessageReactions.Of(string.Empty));
     }
 
+    /// <summary>
+    /// docs/bugs/24 — what a message forwards reaches the agent too, not only the CLI. The two
+    /// surfaces share no renderer, so a field added to the transcript alone would leave the
+    /// caller this client exists for reading an empty link.
+    /// </summary>
+    [Fact]
+    public async Task AForwardedMessageTravelsWithWhatItForwards()
+    {
+        var world = new TestWorld();
+        world.AddRoom(RoomId, checkedAt: TestWorld.Now.AddSeconds(-1));
+        world.Messages.Upsert(CacheRows.Message(
+            "m-1",
+            roomId: RoomId,
+            text: "[ ](https://workzone.chat/group/room?msg=old99)",
+            raw: """
+                {"_id":"m-1","attachments":[{"message_link":"https://workzone.chat/group/room?msg=old99",
+                 "author_name":"a.butsina","ts":"2026-09-23T09:12:25.142Z","text":"@PM Всем привет!"}]}
+                """));
+
+        var result = await History(world);
+
+        Assert.Equal(
+            "> a.butsina, 2026-09-23T09:12:25.142Z: @PM Всем привет!",
+            result.Messages!.Single().Quote);
+        Assert.Contains("@PM Всем привет!", Json(result), StringComparison.Ordinal);
+    }
+
     private static McpSurface Surface(TestWorld world) => new(world.Operations, world.Settings);
 
     private static string Json(McpToolResult result) =>

@@ -2,6 +2,7 @@
   <Folder Name="/src/">
     <Project Path="src/RocketAgent.Core/RocketAgent.Core.csproj" />
     <Project Path="src/RocketAgent.Reader/RocketAgent.Reader.csproj" />
+    <Project Path="src/RocketAgent.Setup/RocketAgent.Setup.csproj" />
     <Project Path="src/RocketAgent.Watcher/RocketAgent.Watcher.csproj" />
   </Folder>
   <Folder Name="/tests/">

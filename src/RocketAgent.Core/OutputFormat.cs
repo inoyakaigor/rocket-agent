@@ -33,9 +33,11 @@ public static class OutputFormat
     public const string BodyIndent = "  ";
 
     /// <summary>
-    /// Opens a line of what the message forwards (docs/bugs/24). The sign every reader already
-    /// knows for somebody else's words, and it sits <b>inside</b> the body indent, so the record
-    /// is still read back by that indent alone (SPEC §11).
+    /// Opens a line of what the message forwards (docs/bugs/24) — the sign every reader already
+    /// knows for somebody else's words, repeated once per step down the chain. Written by
+    /// <see cref="MessageQuote"/> and not here, because the depth is a property of the quote and
+    /// not of the layout; what this file adds is the body indent, which keeps the record
+    /// readable back as one record (SPEC §11).
     /// </summary>
     public const string QuoteMark = "> ";
 
@@ -248,7 +250,7 @@ public static class OutputFormat
         {
             foreach (var line in quote.Split('\n'))
             {
-                block.Append('\n').Append(BodyIndent).Append(QuoteMark).Append(line.TrimEnd('\r'));
+                block.Append('\n').Append(BodyIndent).Append(line.TrimEnd('\r'));
             }
         }
 

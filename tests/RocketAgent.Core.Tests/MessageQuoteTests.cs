@@ -26,7 +26,7 @@ public sealed class MessageQuoteTests
     public void AForwardedMessageGivesUpItsAuthorMomentAndText()
     {
         Assert.Equal(
-            "a.butsina, 2026-09-23T09:25:59.611Z: Всем привет, новости по подпискам",
+            "> a.butsina, 2026-09-23T09:25:59.611Z: Всем привет, новости по подпискам",
             MessageQuote.Of(Forward));
     }
 
@@ -47,23 +47,47 @@ public sealed class MessageQuoteTests
     }
 
     /// <summary>
-    /// A quote of a quote is a link again, and there the chain stops: following it means asking
-    /// the server for a message that may not be cached at all, which is the read behind the
-    /// caller's back that SPEC §6 refuses. Measured: 4 of the 171.
+    /// The chain is followed to its end, and it costs no request: Rocket.Chat nests the whole
+    /// thing in the same field. This is the shape the user showed from the official client —
+    /// three steps, and the text worth reading at the bottom. Measured on the live cache: 150
+    /// chains one deep, 16 two, 3 three; 160 of 169 end in real text.
     /// </summary>
     [Fact]
-    public void AQuoteThatIsItselfALinkIsShownAsThatLink()
+    public void TheWholeChainIsFollowedAndMarkedByItsDepth()
     {
         var nested = """
             {"_id":"m-1","msg":"[ ](https://workzone.chat/group/room?msg=old99)",
              "attachments":[{"message_link":"https://workzone.chat/group/room?msg=old99",
                              "author_name":"r.tulaganov","ts":"2026-09-23T09:20:00.000Z",
-                             "text":"[ ](https://workzone.chat/direct/xyz?msg=older1)"}]}
+                             "text":"[ ](https://workzone.chat/direct/xyz?msg=older1)",
+                             "attachments":[{"message_link":"https://workzone.chat/direct/xyz?msg=older1",
+                                             "author_name":"a.butsina","ts":"2026-09-23T09:12:25.142Z",
+                                             "text":"@PM Всем привет!"}]}]}
             """;
 
         Assert.Equal(
-            "r.tulaganov, 2026-09-23T09:20:00.000Z: [ ](https://workzone.chat/direct/xyz?msg=older1)",
+            "> r.tulaganov, 2026-09-23T09:20:00.000Z: [ ](https://workzone.chat/direct/xyz?msg=older1)\n"
+                + "> > a.butsina, 2026-09-23T09:12:25.142Z: @PM Всем привет!",
             MessageQuote.Of(nested));
+    }
+
+    /// <summary>
+    /// Every line of a quoted message carries the mark, not just the first: a forward is often
+    /// several lines, and a continuation without it reads as the forwarder's own words.
+    /// </summary>
+    [Fact]
+    public void EveryLineOfAQuoteCarriesTheMark()
+    {
+        var multiline = """
+            {"_id":"m-1","msg":"[ ](https://workzone.chat/group/room?msg=old99)",
+             "attachments":[{"message_link":"https://workzone.chat/group/room?msg=old99",
+                             "author_name":"a.butsina","ts":"2026-09-23T09:12:25.142Z",
+                             "text":"первая строка\nвторая строка"}]}
+            """;
+
+        Assert.Equal(
+            "> a.butsina, 2026-09-23T09:12:25.142Z: первая строка\n> вторая строка",
+            MessageQuote.Of(multiline));
     }
 
     [Fact]

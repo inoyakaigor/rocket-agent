@@ -41,6 +41,11 @@ public static class Program
 
     private static int Run(IReadOnlyList<string> args)
     {
+        if (args.Count > 0 && string.Equals(args[0], "uninstall", StringComparison.Ordinal))
+        {
+            return Remove();
+        }
+
         var platform = HostSystem.Current;
         var root = Argument(args, "--to") ?? InstallPaths.Root(platform);
 
@@ -94,6 +99,24 @@ public static class Program
             ? $"скиллы разложены в {SkillLayout.FolderUnder(Home())}: {skills.Count} из {SkillLayout.Names.Count}"
             : $"скиллы уже на месте, не тронуты: {SkillLayout.FolderUnder(Home())}");
 
+        // The autostart is registered by the watcher itself, started from where it now lives:
+        // the command writes the path of the process that runs it (SPEC §2), so asking the
+        // installed binary is the only way to register the installed binary. It also keeps this
+        // program from referencing the watcher, whose Windows build would not fit here.
+        if (Flag(args, "--no-autostart"))
+        {
+            Console.WriteLine("автозапуск не трогали — попросили не трогать");
+        }
+        else
+        {
+            var watcher = ProductCopy.Find(root, "rocket-watcher")!;
+            var autostart = Started(watcher, "install");
+
+            Console.WriteLine(autostart == 0
+                ? "автозапуск при логине зарегистрирован"
+                : $"автозапуск зарегистрировать не вышло (код {autostart}) — «{watcher}» install скажет почему");
+        }
+
         Console.WriteLine();
         Console.WriteLine("дальше — регистрация MCP-сервера, и её делает человек:");
         Console.WriteLine("  1. закрыть Claude Desktop полностью");
@@ -104,6 +127,57 @@ public static class Program
         Console.WriteLine("поэтому запись на работающем клиенте пропадает — это замерено.");
 
         return Success;
+    }
+
+    /// <summary>
+    /// <c>rocket-setup uninstall</c> — the skills taken back and the autostart unregistered.
+    ///
+    /// What it deliberately does not touch is the data: the cache, the log and
+    /// <c>settings.ini</c> with the token in it. An uninstaller that deleted those would be
+    /// answering a question nobody asked — «я больше не хочу это запускать» is not «сотри мою
+    /// историю» — and the file it would take is the one thing here a person cannot get back.
+    /// </summary>
+    private static int Remove()
+    {
+        var (removed, kept) = SkillLayout.Uninstall(Home());
+
+        Console.WriteLine($"скиллы сняты: {removed.Count} из {SkillLayout.Names.Count}");
+
+        foreach (var mine in kept)
+        {
+            Console.WriteLine($"  оставлен, потому что изменён вами: {mine}");
+        }
+
+        var root = InstallPaths.Root(HostSystem.Current);
+
+        if (ProductCopy.Find(root, "rocket-watcher") is { } watcher)
+        {
+            var code = Started(watcher, "uninstall");
+            Console.WriteLine(code == 0 ? "автозапуск снят" : $"автозапуск снять не вышло (код {code})");
+        }
+
+        Console.WriteLine();
+        Console.WriteLine("остальное — руками, и намеренно:");
+        Console.WriteLine("  - регистрацию MCP снимает «rocket-reader uninstall» при закрытом клиенте");
+        Console.WriteLine($"  - папку {root} можно удалить, когда ничего из неё не запущено");
+        Console.WriteLine("  - кэш, лог и settings.ini остаются: в них токен и вся история");
+
+        return Success;
+    }
+
+    /// <summary>
+    /// One of the installed programs, run to completion, with its exit code. Its output goes
+    /// straight to ours: the thing it has to say is said better by it than retold by us.
+    /// </summary>
+    private static int Started(string program, string verb)
+    {
+        using var process = System.Diagnostics.Process.Start(
+            new System.Diagnostics.ProcessStartInfo(program, verb) { UseShellExecute = false })
+            ?? throw new InvalidOperationException($"'{program}' could not be started");
+
+        process.WaitForExit();
+
+        return process.ExitCode;
     }
 
     /// <summary>
@@ -134,6 +208,11 @@ public static class Program
                     $"unexpected word '{args[at]}': arguments are given as --name value");
             }
 
+            if (Flags.Contains(args[at], StringComparer.Ordinal))
+            {
+                continue;
+            }
+
             if (at + 1 == args.Count)
             {
                 throw new InvalidOperationException($"argument '{args[at]}' was given without a value");
@@ -149,4 +228,10 @@ public static class Program
 
         return null;
     }
+
+    /// <summary>The switches that take no value, so the parse above knows not to eat the next word.</summary>
+    private static IReadOnlyList<string> Flags { get; } = ["--no-autostart"];
+
+    private static bool Flag(IReadOnlyList<string> args, string name) =>
+        args.Contains(name, StringComparer.Ordinal);
 }

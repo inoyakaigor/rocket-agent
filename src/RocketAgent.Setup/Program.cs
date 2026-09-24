@@ -43,7 +43,7 @@ public static class Program
     {
         if (args.Count > 0 && string.Equals(args[0], "uninstall", StringComparison.Ordinal))
         {
-            return Remove();
+            return Remove(args);
         }
 
         var platform = HostSystem.Current;
@@ -130,14 +130,19 @@ public static class Program
     }
 
     /// <summary>
-    /// <c>rocket-setup uninstall</c> — the skills taken back and the autostart unregistered.
+    /// <c>rocket-setup uninstall</c> — the skills taken back, the autostart unregistered and the
+    /// data removed.
     ///
-    /// What it deliberately does not touch is the data: the cache, the log and
-    /// <c>settings.ini</c> with the token in it. An uninstaller that deleted those would be
-    /// answering a question nobody asked — «я больше не хочу это запускать» is not «сотри мою
-    /// историю» — and the file it would take is the one thing here a person cannot get back.
+    /// The data goes by default, and that is the user's decision, stated plainly: software that
+    /// leaves its things behind after being told to go is the habit this product will not have.
+    /// What it leaves is what it did not write — a skill somebody edited, and the install folder
+    /// itself, which cannot be deleted by a program running out of it.
+    ///
+    /// <c>--keep-data</c> keeps the cache, the log and <c>settings.ini</c>. Worth having because
+    /// the token lives there and a person reinstalling tomorrow would rather not reissue it —
+    /// but it is the exception you ask for, not the default you get.
     /// </summary>
-    private static int Remove()
+    private static int Remove(IReadOnlyList<string> args)
     {
         var (removed, kept) = SkillLayout.Uninstall(Home());
 
@@ -156,11 +161,42 @@ public static class Program
             Console.WriteLine(code == 0 ? "автозапуск снят" : $"автозапуск снять не вышло (код {code})");
         }
 
+        var data = CachePaths.ProductRoot(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData));
+
+        if (Flag(args, "--keep-data"))
+        {
+            Console.WriteLine($"данные оставлены, как просили: {data}");
+        }
+        else if (Directory.Exists(data))
+        {
+            var files = Directory.GetFiles(data, "*", SearchOption.AllDirectories);
+            var bytes = files.Sum(file => new FileInfo(file).Length);
+
+            try
+            {
+                Directory.Delete(data, recursive: true);
+            }
+            catch (IOException held)
+            {
+                // Something is still running out of that folder — the database is the usual one.
+                // Said as a refusal rather than swallowed: a half-removed data root is worse
+                // than one that is plainly still there.
+                throw new InvalidOperationException(
+                    $"не вышло убрать {data}: {held.Message.TrimEnd('.')}. "
+                    + "Закройте вотчер и клиент и повторите; --keep-data оставит данные на месте");
+            }
+
+            Console.WriteLine(
+                $"данные убраны: {data} — файлов {files.Length}, "
+                + $"{(bytes / 1024d / 1024d).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)} МБ");
+        }
+
         Console.WriteLine();
         Console.WriteLine("остальное — руками, и намеренно:");
         Console.WriteLine("  - регистрацию MCP снимает «rocket-reader uninstall» при закрытом клиенте");
-        Console.WriteLine($"  - папку {root} можно удалить, когда ничего из неё не запущено");
-        Console.WriteLine("  - кэш, лог и settings.ini остаются: в них токен и вся история");
+        Console.WriteLine($"  - папку {root} можно удалить, когда ничего из неё не запущено:");
+        Console.WriteLine("    программа, лежащая в ней, не может стереть саму себя");
 
         return Success;
     }
@@ -230,7 +266,7 @@ public static class Program
     }
 
     /// <summary>The switches that take no value, so the parse above knows not to eat the next word.</summary>
-    private static IReadOnlyList<string> Flags { get; } = ["--no-autostart"];
+    private static IReadOnlyList<string> Flags { get; } = ["--no-autostart", "--keep-data"];
 
     private static bool Flag(IReadOnlyList<string> args, string name) =>
         args.Contains(name, StringComparer.Ordinal);

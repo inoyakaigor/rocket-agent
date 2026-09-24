@@ -25,6 +25,23 @@ public static class Program
 
         var root = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
 
+        // docs/bugs/23: before the log, and before everything else. Held by every start of this
+        // binary and not only by the collector, because the log is what the second process dies
+        // on either way: FileLogSink opens watcher.log FileShare.Read, so a second writer — the
+        // loop, set-room or install alike — cannot have it. Letting install through would mean
+        // making the log shareable, and that was measured: two processes appending to one file
+        // opened FileShare.ReadWrite kept 500 of 1000 lines, because .NET writes at a position
+        // each process tracks for itself. A log that quietly loses half its lines is a worse
+        // trade than «stop the watcher, then install».
+        using var only = WatcherLock.TryAcquire(root);
+        if (only is null)
+        {
+            // Straight to stderr: the log belongs to the copy that is already running, and this
+            // process has no business appending to it.
+            Console.Error.WriteLine(WatcherLock.AlreadyRunning);
+            return 1;
+        }
+
         // SPEC §2: the log is opened before anything can refuse. A watcher started by a
         // Scheduled Task at logon has no console anybody reads, so a refusal that only reached
         // stderr would be a watcher that is simply absent for the rest of the day.

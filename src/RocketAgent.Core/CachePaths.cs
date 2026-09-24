@@ -27,6 +27,9 @@ public static class CachePaths
 
     public const string SettingsFileName = "settings.ini";
 
+    /// <inheritdoc cref="LockFile"/>
+    public const string LockFileName = "watcher.lock";
+
     /// <inheritdoc cref="IconFile"/>
     public const string IconFileName = "icon.png";
 
@@ -39,6 +42,16 @@ public static class CachePaths
 
     public static string SettingsFile(string appDataRoot) =>
         Path.Combine(ProductRoot(appDataRoot), SettingsFileName);
+
+    /// <summary>
+    /// <c>…\watcher.lock</c> — the file an open handle on which <em>is</em> the running watcher
+    /// (docs/bugs/23). In the product root rather than under <c>cache\</c> for the same reason
+    /// the pictures are: deleting <c>cache\</c> is the supported way out of a corrupt database,
+    /// and it is done while a watcher may well be running. Whatever holds "only one copy" has no
+    /// business being inside the folder a human is told he may remove at any moment.
+    /// </summary>
+    public static string LockFile(string appDataRoot) =>
+        Path.Combine(ProductRoot(appDataRoot), LockFileName);
 
     /// <summary>
     /// <c>…\icon.png</c> — the toast icon, beside <c>settings.ini</c> in the product root and

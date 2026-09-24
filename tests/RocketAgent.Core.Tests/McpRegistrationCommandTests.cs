@@ -50,7 +50,7 @@ public sealed class McpRegistrationCommandTests
     {
         using var root = new TempDataRoot();
 
-        Assert.NotEqual(0, Run(McpHosts.For(HostPlatform.Windows, root.Root), McpRegistrationCommand.InstallName).ExitCode);
+        Assert.NotEqual(0, Run(McpHosts.For(HostPlatform.Windows, root.Root, root.Root), McpRegistrationCommand.InstallName).ExitCode);
     }
 
     /// <summary>
@@ -80,7 +80,7 @@ public sealed class McpRegistrationCommandTests
     public void AnAbsentApplicationIsNamedInTheReport()
     {
         using var root = new TempDataRoot();
-        var hosts = McpHosts.For(HostPlatform.Windows, root.Root);
+        var hosts = McpHosts.For(HostPlatform.Windows, root.Root, root.Root);
         Folder(hosts.Single(host => host.Name == McpHosts.VsCodeName));
 
         var result = Run(hosts, McpRegistrationCommand.InstallName);
@@ -305,7 +305,7 @@ public sealed class McpRegistrationCommandTests
 
     private static IReadOnlyList<McpHost> Present(TempDataRoot root)
     {
-        var hosts = McpHosts.For(HostPlatform.Windows, root.Root);
+        var hosts = McpHosts.For(HostPlatform.Windows, root.Root, root.Root);
 
         foreach (var host in hosts)
         {
@@ -315,8 +315,13 @@ public sealed class McpRegistrationCommandTests
         return hosts;
     }
 
+    /// <summary>
+    /// Makes this host look installed. The marker and not the config's own folder: the console
+    /// client's config sits directly in the home folder, and creating that would say nothing
+    /// (docs/bugs/25).
+    /// </summary>
     private static void Folder(McpHost host) =>
-        Directory.CreateDirectory(Path.GetDirectoryName(host.ConfigPath)!);
+        Directory.CreateDirectory(host.InstalledMarker);
 
     private static CliResult Run(IReadOnlyList<McpHost> hosts, params string[] args) =>
         new McpRegistrationCommand(hosts, Executable).Run(args);

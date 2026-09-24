@@ -34,7 +34,7 @@ public static class McpConfigFile
         string executablePath,
         bool debug = false)
     {
-        var folder = Path.GetDirectoryName(host.ConfigPath)!;
+        var folder = host.InstalledMarker;
 
         // The application's own folder is how we know it is installed. We make the config file,
         // never the folder: creating %APPDATA%\Claude for an application nobody has would be

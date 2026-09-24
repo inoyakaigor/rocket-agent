@@ -138,7 +138,7 @@ public sealed class McpDebugRegistrationTests
     private static McpRegistrationCommand Command(TempDataRoot home, string executable)
     {
         Directory.CreateDirectory(Path.Combine(home.Root, ClaudeFolder));
-        return new McpRegistrationCommand(McpHosts.For(HostPlatform.Windows, home.Root), executable);
+        return new McpRegistrationCommand(McpHosts.For(HostPlatform.Windows, home.Root, home.Root), executable);
     }
 
     private const string ClaudeFolder = "Claude";

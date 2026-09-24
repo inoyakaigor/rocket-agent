@@ -28,7 +28,7 @@ public static class Program
             {
                 return Answer(
                     new McpRegistrationCommand(
-                        McpHosts.For(HostSystem.Current, UserRoot(root)),
+                        McpHosts.For(HostSystem.Current, UserRoot(root), Home()),
                         Executable()).Run(args));
             }
 
@@ -119,7 +119,15 @@ public static class Program
     private static string UserRoot(string appDataRoot) =>
         HostSystem.Current == HostPlatform.Windows
             ? appDataRoot
-            : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            : Home();
+
+    /// <summary>
+    /// The home folder, which the console client composes its <c>~/.claude.json</c> from
+    /// (docs/bugs/25). On Windows this is not <c>%APPDATA%</c>, which is why the host list takes
+    /// both roots instead of deriving one from the other.
+    /// </summary>
+    private static string Home() =>
+        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
 
     /// <summary>
     /// The binary that is running right now. SPEC §11.1 registers this path and never a guessed

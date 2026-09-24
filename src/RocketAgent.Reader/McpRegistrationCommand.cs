@@ -228,8 +228,8 @@ public sealed class McpRegistrationCommand
             {
                 ExitCode = Refused,
                 Stdout = stdout,
-                Stderr = "nothing was registered: no MCP client of the two this command knows "
-                    + "is installed for this user",
+                Stderr = "nothing was registered: no MCP client this command knows is installed "
+                    + "for this user",
             };
         }
 

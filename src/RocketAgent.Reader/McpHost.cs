@@ -19,6 +19,21 @@ public sealed record McpHost
     public required string ConfigPath { get; init; }
 
     /// <summary>
+    /// The folder whose existence means this application is installed for this user. For the two
+    /// desktop hosts it is simply the folder the config file sits in, which is why this is
+    /// optional and defaults to exactly that.
+    ///
+    /// The console client needs it said separately: its config is <c>~/.claude.json</c>, sitting
+    /// in the home folder, and the home folder exists on every machine ever. Taking it as the
+    /// marker would have <c>install</c> create a config file for an application nobody has —
+    /// the same litter <see cref="McpConfigFile"/> refuses to leave for Claude Desktop.
+    /// </summary>
+    public string? PresenceFolder { get; init; }
+
+    /// <summary>Where we look to answer «is this application here at all».</summary>
+    public string InstalledMarker => PresenceFolder ?? Path.GetDirectoryName(ConfigPath)!;
+
+    /// <summary>
     /// The key the map of servers sits under — <c>mcpServers</c> for Claude Desktop,
     /// <c>servers</c> for VS Code. Getting it wrong writes a key neither application reads, and
     /// nothing anywhere reports an error: the client simply shows no tools.

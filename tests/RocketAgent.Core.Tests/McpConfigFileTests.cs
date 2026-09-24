@@ -323,7 +323,7 @@ public sealed class McpConfigFileTests
     public void AnApplicationThatIsNotInstalledIsLeftAlone()
     {
         using var root = new TempDataRoot();
-        var host = McpHosts.For(HostPlatform.Windows, root.Root).Single(each => each.Name == McpHosts.ClaudeDesktopName);
+        var host = McpHosts.For(HostPlatform.Windows, root.Root, root.Root).Single(each => each.Name == McpHosts.ClaudeDesktopName);
 
         var report = McpConfigFile.Install(host, McpRegistrationCommand.ServerName, Executable);
 
@@ -368,10 +368,62 @@ public sealed class McpConfigFileTests
             parsed[host.ServersKey]![McpRegistrationCommand.ServerName]!.ToJsonString());
     }
 
+    /// <summary>
+    /// docs/bugs/25 — the console client's config is a file in the home folder, and the home
+    /// folder is always there. Without a marker of its own, an install would write
+    /// <c>~/.claude.json</c> on a machine where the client was never installed: a config file for
+    /// nobody, in the one folder a person is sure to look at.
+    /// </summary>
+    [Fact]
+    public void AConsoleClientThatIsNotInstalledGetsNoConfigWritten()
+    {
+        using var root = new TempDataRoot();
+        var host = ConsoleClient(root);
+        Directory.CreateDirectory(root.Root);
+
+        var report = McpConfigFile.Install(host, McpRegistrationCommand.ServerName, Executable);
+
+        Assert.Equal(McpRegistrationOutcome.Absent, report.Outcome);
+        Assert.False(File.Exists(host.ConfigPath));
+    }
+
+    /// <summary>
+    /// And with the client's own folder there, the entry lands in the top-level map while every
+    /// other key of that file is left exactly as it was. The real file is 76 KB of the client's
+    /// own state — sessions, projects, counters — and it is the same round-trip merge that keeps
+    /// it, so this test stands in for all of it with the two keys that matter.
+    /// </summary>
+    [Fact]
+    public void AnInstalledConsoleClientKeepsEverythingElseInItsFile()
+    {
+        using var root = new TempDataRoot();
+        var host = ConsoleClient(root);
+        Directory.CreateDirectory(host.InstalledMarker);
+        File.WriteAllText(
+            host.ConfigPath,
+            """{"numStartups": 50, "projects": {"/work": {"mcpServers": {}}}}""");
+
+        var report = McpConfigFile.Install(host, McpRegistrationCommand.ServerName, Executable);
+        var written = Read(host);
+
+        Assert.Equal(McpRegistrationOutcome.Registered, report.Outcome);
+        Assert.NotNull(Entry(host));
+        Assert.Equal(50, (int)written["numStartups"]!);
+
+        // The per-folder map is untouched: a registration written there would exist for one
+        // checkout and vanish the moment the person opened a session anywhere else.
+        Assert.Empty(written["projects"]!["/work"]!["mcpServers"]!.AsObject());
+    }
+
+    /// <summary>The console host, with nothing on disk yet — not even the home folder.</summary>
+    private static McpHost ConsoleClient(TempDataRoot root) =>
+        McpHosts.For(HostPlatform.Windows, Path.Combine(root.Root, "appdata"), root.Root)
+            .Single(each => each.Name == McpHosts.ClaudeCodeName);
+
     /// <summary>A host whose folder exists, with no config file in it yet.</summary>
     private static McpHost Fresh(TempDataRoot root, string name = McpHosts.ClaudeDesktopName)
     {
-        var host = McpHosts.For(HostPlatform.Windows, root.Root).Single(each => each.Name == name);
+        var host = McpHosts.For(HostPlatform.Windows, root.Root, root.Root).Single(each => each.Name == name);
         Directory.CreateDirectory(Path.GetDirectoryName(host.ConfigPath)!);
         return host;
     }

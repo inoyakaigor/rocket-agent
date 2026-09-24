@@ -119,7 +119,7 @@ public static class Program
 
         Console.WriteLine();
         Console.WriteLine("дальше — регистрация MCP-сервера, и её делает человек:");
-        Console.WriteLine("  1. закрыть Claude Desktop полностью");
+        Console.WriteLine("  1. закрыть Claude Desktop и консольные сессии Claude Code");
         Console.WriteLine($"  2. \"{Path.Combine(root, "rocket-reader")}\" install");
         Console.WriteLine("  3. запустить Claude Desktop");
         Console.WriteLine();

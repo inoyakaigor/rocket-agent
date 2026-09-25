@@ -312,6 +312,10 @@ public sealed class AgentPipeline : IAgentQueue
     /// <see cref="RunStatus.WaitingUser"/> with <c>category = 'unclassified'</c> and no mode. A
     /// failure of either step ends <see cref="RunStatus.Failed"/> with the error text in the
     /// report.
+    ///
+    /// Between the two steps stands <see cref="AgentSettings.AutoModes"/> (docs/bugs/22): a
+    /// category whose mode the file does not allow gets classified and no further, and ends
+    /// <see cref="RunStatus.WaitingUser"/> naming the mode that stopped it.
     /// </summary>
     public async Task<AgentRun> RunAsync(AgentRun queued, CancellationToken cancellationToken = default)
     {
@@ -392,6 +396,33 @@ public sealed class AgentPipeline : IAgentQueue
         }
 
         run = run with { Category = category.Name, Mode = CategoryModes.ToRaw(category.Mode) };
+
+        // docs/bugs/22: the gate stands here and not earlier, because the classifier is the half
+        // that is safe to run always — it reads and names. What it named is on the row either
+        // way, so a stopped run is one a person can read and judge: this is what the agent would
+        // have done, and here is what it was going to do it in. That is what «turning the
+        // categories on gradually» is — first you watch the verdicts, then you allow.
+        if (!_settings.AutoModes.Contains(category.Mode))
+        {
+            var mode = CategoryModes.ToRaw(category.Mode);
+
+            _log.Write(
+                LogLevel.Info,
+                $"run {run.Id} on message {message.Id}: category '{category.Name}' is "
+                + $"'{mode}', which is not in [agent] auto_modes — nothing was started");
+
+            // waiting_user and not done: the work was neither carried out nor broken, and
+            // somebody has to decide which. It is the same landing an unrecognised category
+            // gets, for the same reason — the run is waiting on a person, not on a machine.
+            return Announce(
+                room,
+                Finish(
+                    run,
+                    RunStatus.WaitingUser,
+                    $"режим '{mode}' не разрешён в [agent] auto_modes, поэтому ничего не "
+                    + $"запускалось. Классификатор назвал категорию '{category.Name}': "
+                    + verdict.Reason));
+        }
 
         if (category.Mode is CategoryMode.Notify or CategoryMode.Digest)
         {

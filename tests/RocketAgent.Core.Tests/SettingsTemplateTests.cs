@@ -54,6 +54,7 @@ public sealed class SettingsTemplateTests
     [InlineData("executor")]
     [InlineData("working_dir")]
     [InlineData("timeout_minutes")]
+    [InlineData("auto_modes")]
     public void TheTemplateCarriesEveryKey(string key)
     {
         Assert.Contains(key, Written(), StringComparison.Ordinal);
@@ -81,6 +82,21 @@ public sealed class SettingsTemplateTests
     public void AFreshInstallDoesNotRaiseAgentsByItself()
     {
         Assert.Contains("experimental_auto_triage = false", Written(), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// And when it is turned on, it starts with the two modes that only read and retell
+    /// (docs/bugs/22). <c>execute</c> lets a message out of a chat set the agent going, and the
+    /// shipped file is not where that gets decided for somebody.
+    /// </summary>
+    [Fact]
+    public void AFreshInstallLetsTheAgentActOnNothing()
+    {
+        var line = Written()
+            .Split('\n')
+            .Single(line => line.TrimStart().StartsWith("auto_modes", StringComparison.Ordinal));
+
+        Assert.Equal("auto_modes = digest, notify", line.Trim());
     }
 
     /// <summary>The template as the installer writes it.</summary>

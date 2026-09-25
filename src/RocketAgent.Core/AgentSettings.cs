@@ -43,6 +43,28 @@ public sealed record AgentSettings
     public int TimeoutMinutes { get; init; } = 30;
 
     /// <summary>
+    /// <c>[agent] auto_modes</c> — which of the four modes the watcher may carry out on its own
+    /// (docs/bugs/22). A run whose category turns out to be in some other mode stops after the
+    /// classifier, ends <see cref="RunStatus.WaitingUser"/> and says so in its report.
+    ///
+    /// The point is turning the categories on <b>gradually</b>, because the trust they need is
+    /// not the same: <c>digest</c> reads and retells, <c>notify</c> ends in a line of text and a
+    /// toast, but <c>execute</c> lets a message from a chat set the agent going, and that is
+    /// switched on deliberately or not at all. With this key the middle ground exists — the
+    /// classifier still names a category and still explains itself, so the person can read what
+    /// the agent <em>would</em> have done before allowing it to.
+    ///
+    /// A list of modes and not a flag per category: there are four modes and SPEC §10 keeps that
+    /// list closed, while categories are added by whoever edits the file — a policy written per
+    /// category would have to be written again for every category added.
+    ///
+    /// The default leaves <c>execute</c> and <c>ask</c> out, which is the request this key comes
+    /// from. That does change what an existing settings.ini does, and on purpose: the change is
+    /// visible in every run it stops, by name, in the report.
+    /// </summary>
+    public IReadOnlyList<CategoryMode> AutoModes { get; init; } = [CategoryMode.Digest, CategoryMode.Notify];
+
+    /// <summary>
     /// <c>[agent] working_dir</c> — the directory both steps of SPEC §10 are started in, and the
     /// user's home folder by default.
     ///
@@ -101,6 +123,7 @@ public sealed record AgentSettings
             // backwards (SPEC §3).
             TimeoutMinutes = Minutes(agent, "timeout_minutes"),
             WorkingDirectory = Directory(agent, "working_dir"),
+            AutoModes = Modes(agent, "auto_modes"),
             Categories = sections
                 .Where(section => section.Name.StartsWith(CategoryPrefix, StringComparison.OrdinalIgnoreCase))
                 .Select(section => Category(section.Name[CategoryPrefix.Length..], section.Values))
@@ -147,6 +170,48 @@ public sealed record AgentSettings
         Executor = string.Empty,
         Categories = [],
     };
+
+    /// <summary>
+    /// The modes the watcher is allowed to carry out, read as a comma-separated list
+    /// (docs/bugs/22). An absent key takes the default; a key written with nothing after it
+    /// means <b>none</b>, which is a state worth being able to ask for — the classifier still
+    /// runs, and the person reads the verdicts before letting anything act on them.
+    ///
+    /// An unknown word is a refusal for the same reason a category's <c>mode</c> is: this key
+    /// decides whether the step that acts outward is reached, and a typo quietly dropping
+    /// <c>execute</c> from the list — or quietly leaving it in — is the mistake nobody would see
+    /// until it had already happened (SPEC §3, §10).
+    /// </summary>
+    private static IReadOnlyList<CategoryMode> Modes(
+        IReadOnlyDictionary<string, string> agent,
+        string key)
+    {
+        if (!agent.TryGetValue(key, out var value))
+        {
+            return Fallback.AutoModes;
+        }
+
+        var modes = new List<CategoryMode>();
+
+        foreach (var word in value.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (!CategoryModes.TryParse(word, out var parsed))
+            {
+                throw new CacheUnavailableException(
+                    $"settings.ini has an unknown mode '{word}' in '[agent] {key}' — one of "
+                    + "execute, ask, notify, digest (SPEC §3)");
+            }
+
+            // A mode written twice is the same permission, not two: the list is a set, and
+            // saying so here keeps the report from ever reading «execute, execute».
+            if (!modes.Contains(parsed))
+            {
+                modes.Add(parsed);
+            }
+        }
+
+        return modes;
+    }
 
     private static int Minutes(IReadOnlyDictionary<string, string> agent, string key)
     {

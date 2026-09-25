@@ -225,6 +225,62 @@ working_dir = Z:\no\such\place",
         Assert.Contains("working_dir", error.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// docs/bugs/22: with no key in the file, <c>execute</c> and <c>ask</c> are not carried out.
+    /// The default is the request the key comes from — an agent acting on a message out of a
+    /// chat is switched on deliberately — and it is pinned here because a default that lives
+    /// only in a property is a default nobody reads.
+    /// </summary>
+    [Fact]
+    public void WithoutTheKeyOnlyTheTwoHarmlessModesAreCarriedOut()
+    {
+        var settings = Written(Complete);
+
+        Assert.Equal([CategoryMode.Digest, CategoryMode.Notify], settings.AutoModes);
+    }
+
+    /// <summary>A comma-separated list, the way the other list-shaped keys of SPEC §3 are.</summary>
+    [Fact]
+    public void TheModesAreReadAsAList()
+    {
+        var settings = Written(WithModes("digest, notify, execute"));
+
+        Assert.Equal(
+            [CategoryMode.Digest, CategoryMode.Notify, CategoryMode.Execute],
+            settings.AutoModes);
+    }
+
+    /// <summary>
+    /// A key written with nothing after it means none, and that is a state to be able to ask
+    /// for: the classifier still names every category, and the person reads the verdicts before
+    /// letting anything act on them.
+    /// </summary>
+    [Fact]
+    public void AnEmptyValueMeansNothingIsCarriedOut()
+    {
+        Assert.Empty(Written(WithModes(string.Empty)).AutoModes);
+    }
+
+    /// <summary>
+    /// An unknown word is a refusal, exactly as it is in a category's own <c>mode</c>. This key
+    /// decides whether the step that acts outward is reached at all, so a typo quietly dropping
+    /// <c>execute</c> — or quietly leaving it in — is the mistake that shows up far from the
+    /// file that caused it (SPEC §3, §10).
+    /// </summary>
+    [Fact]
+    public void AnUnknownModeInTheListIsRefused()
+    {
+        var error = Assert.Throws<CacheUnavailableException>(() => Written(WithModes("digest, run")));
+
+        Assert.Contains("auto_modes", error.Message, StringComparison.Ordinal);
+        Assert.Contains("run", error.Message, StringComparison.Ordinal);
+    }
+
+    private static string WithModes(string list) => Complete.Replace(
+        "executor   = claude -p",
+        $"executor   = claude -p\nauto_modes = {list}",
+        StringComparison.Ordinal);
+
     private static string WithCategory(string mode) => $"""
         [agent]
         classifier = claude -p --output-format json

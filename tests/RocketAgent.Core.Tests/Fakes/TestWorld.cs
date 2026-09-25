@@ -16,13 +16,21 @@ internal sealed class TestWorld
     public static readonly DateTimeOffset Now = new(2026, 8, 15, 16, 9, 24, 337, TimeSpan.Zero);
 
     /// <summary>
-    /// The <c>[agent]</c> and <c>[category.*]</c> sections exactly as SPEC §3 writes them — the
-    /// four categories, one per mode, and the two commands.
+    /// The <c>[agent]</c> and <c>[category.*]</c> sections as SPEC §3 writes them — the four
+    /// categories, one per mode, and the two commands.
+    ///
+    /// With one deliberate difference: <c>auto_modes</c> here allows all four, while the shipped
+    /// file allows two (docs/bugs/22). These tests are about where each mode lands once it is
+    /// carried out, and gating them here would test the gate seventeen times over and the
+    /// landings not at all. The gate has its own tests, and the shipped default has its own too
+    /// — in <see cref="AgentSettingsTests"/> and <see cref="SettingsTemplateTests"/>, which is
+    /// where a change to it has to show up.
     /// </summary>
     public static readonly AgentSettings SpecAgent = new()
     {
         Classifier = "claude -p --output-format json",
         Executor = "claude -p",
+        AutoModes = [CategoryMode.Execute, CategoryMode.Ask, CategoryMode.Notify, CategoryMode.Digest],
         Categories =
         [
             new AgentCategory

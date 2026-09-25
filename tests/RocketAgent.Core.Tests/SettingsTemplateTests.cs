@@ -55,6 +55,7 @@ public sealed class SettingsTemplateTests
     [InlineData("working_dir")]
     [InlineData("timeout_minutes")]
     [InlineData("auto_modes")]
+    [InlineData("notify_kinds")]
     public void TheTemplateCarriesEveryKey(string key)
     {
         Assert.Contains(key, Written(), StringComparison.Ordinal);

@@ -79,6 +79,7 @@ public sealed record WatcherHostSettings
                     values,
                     "watcher.experimental_auto_triage",
                     Fallback.ExperimentalAutoTriage),
+                NotifyKinds = Kinds(values, "watcher.notify_kinds"),
 
                 // SPEC §3: optional, unlike everything above it. An empty list is the behaviour
                 // the client had before the section existed, so a file without it is not a file
@@ -185,6 +186,46 @@ public sealed record WatcherHostSettings
             ? flag
             : throw new CacheUnavailableException(
                 $"settings.ini has a '{key}' that is not true or false: '{value}' (SPEC §3)");
+    }
+
+    /// <summary>
+    /// The kinds of toast that are raised, as a comma-separated list (docs/bugs/26). An absent
+    /// key means every kind — the behaviour from before it existed. A key written with nothing
+    /// after it means none, and that is a state to be able to ask for: the client goes on
+    /// reading, remembering and raising runs, it just stops interrupting.
+    ///
+    /// An unknown word is a refusal, by the same rule as a category's <c>mode</c>: a misspelt
+    /// kind would silently turn a toast off, and a toast that is simply missing looks exactly
+    /// like a message that never arrived (SPEC §2).
+    /// </summary>
+    private static IReadOnlyList<NotificationKind> Kinds(
+        IReadOnlyDictionary<string, string> values,
+        string key)
+    {
+        if (!values.TryGetValue(key, out var value))
+        {
+            return Fallback.NotifyKinds;
+        }
+
+        var kinds = new List<NotificationKind>();
+
+        foreach (var word in value.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (!NotificationKinds.TryParse(word, out var parsed))
+            {
+                throw new CacheUnavailableException(
+                    $"settings.ini has an unknown kind '{word}' in '{key}' — one of "
+                    + string.Join(", ", NotificationKinds.All.Select(NotificationKinds.ToRaw))
+                    + " (SPEC §3)");
+            }
+
+            if (!kinds.Contains(parsed))
+            {
+                kinds.Add(parsed);
+            }
+        }
+
+        return kinds;
     }
 
     private static int Number(IReadOnlyDictionary<string, string> values, string key) =>

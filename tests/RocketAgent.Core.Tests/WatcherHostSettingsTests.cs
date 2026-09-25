@@ -230,6 +230,48 @@ public sealed class WatcherHostSettingsTests : IDisposable
         Assert.Contains("experimental_auto_triage", error.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// docs/bugs/26 — the kinds are read as a list, and the words are the ones the file writes.
+    /// </summary>
+    [Fact]
+    public void TheToastKindsAreReadAsAList()
+    {
+        var settings = Written(WithKinds("agent_done, agent_failed")).Watcher;
+
+        Assert.Equal(
+            [NotificationKind.AgentDone, NotificationKind.AgentFailed],
+            settings.NotifyKinds);
+    }
+
+    /// <summary>
+    /// A key written with nothing after it means no toasts at all — the client goes on reading,
+    /// remembering and raising runs, it just stops interrupting.
+    /// </summary>
+    [Fact]
+    public void AnEmptyListOfKindsRaisesNoToasts()
+    {
+        Assert.Empty(Written(WithKinds(string.Empty)).Watcher.NotifyKinds);
+    }
+
+    /// <summary>
+    /// An unknown word is a refusal. A misspelt kind would otherwise turn a toast off silently,
+    /// and a toast that is simply missing looks exactly like a message that never arrived
+    /// (SPEC §2).
+    /// </summary>
+    [Fact]
+    public void AnUnknownToastKindIsRefused()
+    {
+        var error = Assert.Throws<CacheUnavailableException>(() => Written(WithKinds("agent_done, toast")));
+
+        Assert.Contains("notify_kinds", error.Message, StringComparison.Ordinal);
+        Assert.Contains("toast", error.Message, StringComparison.Ordinal);
+    }
+
+    private static string WithKinds(string list) => Complete.Replace(
+        "message_max_chars = 4000",
+        $"message_max_chars = 4000\nnotify_kinds = {list}",
+        StringComparison.Ordinal);
+
     /// <summary>The settings this file parses into.</summary>
     private WatcherHostSettings Written(string file) => WatcherHostSettings.Read(Saved(file));
 

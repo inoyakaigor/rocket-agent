@@ -70,6 +70,25 @@ public sealed record WatcherSettings
     public int NotifyMaxAgeMinutes { get; init; } = 60;
 
     /// <summary>
+    /// <c>notify_kinds</c> — which toasts are raised at all (SPEC §2, §3; docs/bugs/26). A kind
+    /// outside the list is dropped in <see cref="NotificationQueue.Post"/>, before anything is
+    /// queued or shown.
+    ///
+    /// A toast is the one thing this client does outward without being asked — everything else
+    /// it reads and writes into the cache — so it is the part that has to have a switch. The
+    /// kinds are the axis because they are already the difference a person cares about: a
+    /// message somebody wrote against the report of a run that finished.
+    ///
+    /// Not <see cref="NotifyMaxAgeMinutes"/>, which looks like it would do: that one is also the
+    /// upper bound on queueing a conversation for an agent (docs/bugs/18), so silencing toasts
+    /// with it would stop the runs whose reports are the toasts being kept.
+    ///
+    /// Every kind by default, which is what the client did before the key existed. A key that
+    /// silently switched off half the toasts when it appeared would be docs/bugs/15 again.
+    /// </summary>
+    public IReadOnlyList<NotificationKind> NotifyKinds { get; init; } = NotificationKinds.All;
+
+    /// <summary>
     /// <c>queue_max_age_hours</c> — how long a run may stand in the queue before it is closed
     /// instead of carried out (SPEC §3, §10).
     ///

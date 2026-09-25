@@ -25,19 +25,43 @@ public sealed class NotificationQueue : INotifier
     /// </summary>
     private readonly AvatarSync _avatars;
 
-    public NotificationQueue(IToastDisplay display, ILogSink log, AvatarSync avatars)
+    /// <summary>
+    /// The kinds the file allows (docs/bugs/26). Held here and not at the two producers: a rule
+    /// each of them applies for itself is a rule the third one will not, and what a toast is
+    /// about is knowable from the toast.
+    /// </summary>
+    private readonly IReadOnlyList<NotificationKind> _kinds;
+
+    public NotificationQueue(
+        IToastDisplay display,
+        ILogSink log,
+        AvatarSync avatars,
+        IReadOnlyList<NotificationKind>? kinds = null)
     {
         _display = display;
         _log = log;
         _avatars = avatars;
+        _kinds = kinds ?? NotificationKinds.All;
     }
 
     /// <summary>
     /// Takes the toast and returns. A concurrent queue rather than a lock because the tick
     /// posts while the host is still draining what the tick before it posted — the two halves
     /// of SPEC §2 run beside each other on purpose.
+    ///
+    /// A kind the file does not allow is dropped right here, before the queue: a toast that was
+    /// queued and then not shown would still be one the drain has to reason about, and the
+    /// avatar of a toast nobody asked for would still be fetched (docs/bugs/26).
     /// </summary>
-    public void Post(Notification notification) => _waiting.Enqueue(notification);
+    public void Post(Notification notification)
+    {
+        if (!_kinds.Contains(notification.Kind))
+        {
+            return;
+        }
+
+        _waiting.Enqueue(notification);
+    }
 
     /// <summary>
     /// Shows what was posted since the last drain, one toast at a time, and never throws.

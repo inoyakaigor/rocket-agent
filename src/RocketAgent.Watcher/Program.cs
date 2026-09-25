@@ -210,7 +210,8 @@ public static class Program
         var toasts = new NotificationQueue(
             WatcherPlatform.ToastDisplay(HostSystem.Current, new ProcessCommandLauncher(log), pictures),
             log,
-            new AvatarSync(server, clock, log, root));
+            new AvatarSync(server, clock, log, root),
+            settings.Watcher.NotifyKinds);
 
         var agents = new AgentPipeline(
             cache.Runs,

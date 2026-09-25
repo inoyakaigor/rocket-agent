@@ -9,9 +9,10 @@ namespace RocketAgent.Core;
 public interface ICommandLauncher
 {
     /// <summary>
-    /// Runs the command to completion and hands back its exit code. Throws when the command
-    /// cannot be started at all — a tool that is not installed is exactly that case, and SPEC §2
-    /// answers it with a log line rather than a stop.
+    /// Runs the command to completion and hands back its exit code together with what it said
+    /// on the way out (docs/bugs/05). Throws when the command cannot be started at all — a tool
+    /// that is not installed is exactly that case, and SPEC §2 answers it with a log line rather
+    /// than a stop.
     /// </summary>
-    Task<int> RunAsync(ExternalCommand command, CancellationToken cancellationToken = default);
+    Task<CommandOutcome> RunAsync(ExternalCommand command, CancellationToken cancellationToken = default);
 }

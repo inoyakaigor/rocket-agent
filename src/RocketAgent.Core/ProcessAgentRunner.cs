@@ -442,7 +442,31 @@ public sealed class ProcessAgentRunner : IAgentRunner
                 + Shorten(errors.Result.Length > 0 ? errors.Result : output.Result));
         }
 
-        return output.Result.Trim();
+        return Said(output.Result, errors.Result);
+    }
+
+    /// <summary>
+    /// What the command actually said, out of the two pipes it could have said it on
+    /// (docs/bugs/05).
+    ///
+    /// Stdout is what a report is made of, and stderr is read only when there is nothing else at
+    /// all. A command that exits zero having written only to its error pipe is otherwise a run
+    /// that ends <c>done</c> with an empty report — and SPEC §10 has already been here: an empty
+    /// report is indistinguishable from every other way a message goes unanswered, and the row
+    /// is the only place that difference survives.
+    ///
+    /// Not a merge of the two. The classifier's answer is parsed as JSON, so a report that were
+    /// stdout plus whatever a tool logged alongside it would break the step that works today in
+    /// order to improve the one that fails.
+    ///
+    /// Public for the same reason <see cref="Verdict"/> is: the process around it is the half no
+    /// test can cover, so the decision inside it is kept where one can.
+    /// </summary>
+    public static string Said(string output, string errors)
+    {
+        var said = output.Trim();
+
+        return said.Length > 0 ? said : errors.Trim();
     }
 
     /// <summary>

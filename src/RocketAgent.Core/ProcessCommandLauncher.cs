@@ -23,7 +23,7 @@ public sealed class ProcessCommandLauncher : ICommandLauncher
     /// up, in the queue, and swallowing it here would hide the same case from the autostart
     /// managers, which do have to notice it.
     /// </summary>
-    public async Task<int> RunAsync(ExternalCommand command, CancellationToken cancellationToken = default)
+    public async Task<CommandOutcome> RunAsync(ExternalCommand command, CancellationToken cancellationToken = default)
     {
         // Resolved like a shell resolves it, the same as the agent's own command (SPEC §3):
         // these names are ours rather than the user's, so today every one of them is an .exe or
@@ -52,11 +52,17 @@ public sealed class ProcessCommandLauncher : ICommandLauncher
         await Task.WhenAll(output, errors);
         await process.WaitForExitAsync(cancellationToken);
 
-        _log.Write(
-            LogLevel.Debug,
-            $"'{command.FileName}' exited with {process.ExitCode.ToString(CultureInfo.InvariantCulture)}"
-                + (errors.Result.Length > 0 ? $": {errors.Result.Trim()}" : string.Empty));
+        var outcome = new CommandOutcome
+        {
+            ExitCode = process.ExitCode,
+            Error = errors.Result.Trim(),
+        };
 
-        return process.ExitCode;
+        // The same sentence, and here it is only a trace: what a caller does with a failure is
+        // the caller's to decide, and the one that refuses now has the reason to put in its
+        // refusal instead of reading it back out of a log (docs/bugs/05).
+        _log.Write(LogLevel.Debug, outcome.Describe(command.FileName));
+
+        return outcome;
     }
 }

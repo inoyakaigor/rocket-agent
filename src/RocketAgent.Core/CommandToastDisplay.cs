@@ -30,12 +30,11 @@ public sealed class CommandToastDisplay : IToastDisplay
     public async Task ShowAsync(Notification notification, CancellationToken cancellationToken = default)
     {
         var command = CommandFor(notification);
-        var code = await _launcher.RunAsync(command, cancellationToken);
+        var outcome = await _launcher.RunAsync(command, cancellationToken);
 
-        if (code != 0)
+        if (outcome.ExitCode != 0)
         {
-            throw new InvalidOperationException(
-                $"'{command.FileName}' exited with {code.ToString(CultureInfo.InvariantCulture)}");
+            throw new InvalidOperationException(outcome.Describe(command.FileName));
         }
     }
 }

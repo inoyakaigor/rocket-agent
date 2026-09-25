@@ -58,9 +58,9 @@ public sealed class ScheduledTaskAutostart : IAutostart
     /// refusal.
     /// </summary>
     public async Task<bool> IsInstalledAsync(CancellationToken cancellationToken = default) =>
-        await _launcher.RunAsync(
+        (await _launcher.RunAsync(
             new ExternalCommand { FileName = Scheduler, Arguments = ["/query", "/tn", TaskName] },
-            cancellationToken) == 0;
+            cancellationToken)).ExitCode == 0;
 
     /// <summary>
     /// The logon task and the shortcut, in that order (SPEC §2, §11).
@@ -181,12 +181,11 @@ public sealed class ScheduledTaskAutostart : IAutostart
     /// </summary>
     private async Task RunAsync(ExternalCommand command, CancellationToken cancellationToken)
     {
-        var code = await _launcher.RunAsync(command, cancellationToken);
+        var outcome = await _launcher.RunAsync(command, cancellationToken);
 
-        if (code != 0)
+        if (outcome.ExitCode != 0)
         {
-            throw new InvalidOperationException(
-                $"'{command.FileName}' exited with {code.ToString(CultureInfo.InvariantCulture)}");
+            throw new InvalidOperationException(outcome.Describe(command.FileName));
         }
     }
 }

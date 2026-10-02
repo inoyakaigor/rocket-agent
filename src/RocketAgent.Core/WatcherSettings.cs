@@ -83,10 +83,23 @@ public sealed record WatcherSettings
     /// upper bound on queueing a conversation for an agent (docs/bugs/18), so silencing toasts
     /// with it would stop the runs whose reports are the toasts being kept.
     ///
-    /// Every kind by default, which is what the client did before the key existed. A key that
-    /// silently switched off half the toasts when it appeared would be docs/bugs/15 again.
+    /// The three agent kinds by default, and <see cref="NotificationKind.Message"/> deliberately
+    /// not among them — the user's decision, and the reason is that something else already does
+    /// that job: «что мне написал в чате я вижу из уведомлений от официального клиента»
+    /// (docs/bugs/26, docs/bugs/04). Two notifications about one message is one notification too
+    /// many, and the one worth keeping is the one nothing else raises.
+    ///
+    /// This does switch a toast off for a file written before the key existed, which is the
+    /// shape docs/bugs/15 warns about. It is accepted here with eyes open: the key is in the
+    /// shipped template with the word to put back, so what changed is written down where a
+    /// person looks, rather than living only in this property.
     /// </summary>
-    public IReadOnlyList<NotificationKind> NotifyKinds { get; init; } = NotificationKinds.All;
+    public IReadOnlyList<NotificationKind> NotifyKinds { get; init; } =
+    [
+        NotificationKind.AgentDone,
+        NotificationKind.AgentWaitingUser,
+        NotificationKind.AgentFailed,
+    ];
 
     /// <summary>
     /// <c>queue_max_age_hours</c> — how long a run may stand in the queue before it is closed

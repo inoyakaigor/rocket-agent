@@ -100,6 +100,21 @@ public sealed class SettingsTemplateTests
         Assert.Equal("auto_modes = digest, notify", line.Trim());
     }
 
+    /// <summary>
+    /// And a fresh install does not raise a second notification about a message the official
+    /// Rocket.Chat client has already raised one about (docs/bugs/26, docs/bugs/04). The word is
+    /// in the file to be put back, which is what makes this a default and not a removal.
+    /// </summary>
+    [Fact]
+    public void AFreshInstallDoesNotDoubleUpOnMessageNotifications()
+    {
+        var line = Written()
+            .Split('\n')
+            .Single(line => line.TrimStart().StartsWith("notify_kinds", StringComparison.Ordinal));
+
+        Assert.Equal("notify_kinds = agent_done, agent_waiting_user, agent_failed", line.Trim());
+    }
+
     /// <summary>The template as the installer writes it.</summary>
     private static string Written()
     {

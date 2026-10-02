@@ -63,14 +63,34 @@ public sealed class NotifyKindsTests
     }
 
     /// <summary>
-    /// With no key in the file every kind is raised — the behaviour the client had before the
-    /// key existed. A key that silently switched off half the toasts when it appeared would be
-    /// docs/bugs/15 all over again.
+    /// With no key in the file the three agent kinds are raised and a new message is not — the
+    /// user's decision, because the official Rocket.Chat client already raises that one, and two
+    /// notifications about one message is one too many (docs/bugs/26, docs/bugs/04).
+    ///
+    /// Pinned here as well as in the template, because this default switches a toast off for a
+    /// file written before the key existed. That is the shape docs/bugs/15 warns about, and a
+    /// change to it has to break a test rather than pass quietly.
     /// </summary>
     [Fact]
-    public void WithoutTheKeyEveryKindIsStillRaised()
+    public void WithoutTheKeyOnlyTheAgentKindsAreRaised()
     {
-        Assert.Equal(NotificationKinds.All, new WatcherSettings().NotifyKinds);
+        Assert.Equal(
+            [NotificationKind.AgentDone, NotificationKind.AgentWaitingUser, NotificationKind.AgentFailed],
+            new WatcherSettings().NotifyKinds);
+    }
+
+    /// <summary>
+    /// And the kind left out is still there to be asked for: docs/bugs/04 was closed, not
+    /// deleted, and a person who wants both notifications writes one word.
+    /// </summary>
+    [Fact]
+    public async Task MessageToastsComeBackWhenTheFileAsksForThem()
+    {
+        var launcher = new RecordingLauncher();
+
+        await ShownAsync(launcher, [NotificationKind.Message], NotificationKind.Message);
+
+        Assert.Single(launcher.Started);
     }
 
     /// <summary>

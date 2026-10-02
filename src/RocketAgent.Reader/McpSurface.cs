@@ -270,7 +270,7 @@ public sealed class McpSurface
                 // SPEC §11: an unknown id leaves the core as a refusal and arrives below as a
                 // tool error naming it — never as an empty success, which the agent could not
                 // tell from a run that finished with nothing to say.
-                "get_run" => Listed([_operations.Describe(_operations.GetRun(Number(arguments, "id")))]),
+                "get_run" => Reported(_operations.GetRun(Number(arguments, "id"))),
 
                 // SPEC §11: on this surface too, and on the release one — the runs that need
                 // retrying sit in the base of the person reading them, not behind a flag he
@@ -487,6 +487,28 @@ public sealed class McpSurface
     /// </summary>
     private static McpToolResult Listed(IReadOnlyList<RunListEntry> runs) =>
         new() { IsError = false, RunList = runs };
+
+    /// <summary>
+    /// <c>get_run</c>: the same entry <c>list_runs</c> hands out, and the report beside it
+    /// (docs/bugs/27). The entry alone is what this surface used to answer, and it is the fields
+    /// without the text — for a failed run that means the fact that it failed without the reason
+    /// it failed for, which is the only thing the question was asked for.
+    ///
+    /// The report is cut at <c>output_max_chars</c> and says so when it is. <see cref="Bounded"/>
+    /// cannot help here: it fits an answer by dropping whole records, and here there is one
+    /// record whose text is the oversized part. Cutting silently is what SPEC §10 refuses for a
+    /// summary, and for the same reason — a shortened answer that does not say it was shortened
+    /// is a lie about completeness.
+    /// </summary>
+    private McpToolResult Reported(AgentRun run) =>
+        new()
+        {
+            IsError = false,
+            RunList = [_operations.Describe(run)],
+            Report = run.Report is { } report && report.Length > _settings.OutputMaxChars
+                ? report[.._settings.OutputMaxChars] + OutputFormat.BodyCutMark
+                : run.Report,
+        };
 
     /// <summary>
     /// <c>retry_run</c> answers with both halves of SPEC §11: the line saying what happened —

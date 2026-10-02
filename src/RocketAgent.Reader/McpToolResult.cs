@@ -68,6 +68,19 @@ public sealed record McpToolResult
     public string? Line { get; init; }
 
     /// <summary>
+    /// The report of the one run <c>get_run</c> was asked for (SPEC §4, §10; docs/bugs/27) —
+    /// what the classifier or the executor left behind, and for a failed run the error text that
+    /// is the whole point of asking.
+    ///
+    /// Its own field and not a column of <see cref="RunList"/>: a report is multi-line and
+    /// unbounded, so carrying it on the list entry would put it in every line of
+    /// <c>list_runs</c> — an unbounded text times the number of runs, which is the answer
+    /// docs/bugs/10 exists to prevent. The CLI half of SPEC §11 draws the same line, printing
+    /// the table and then the report beneath it.
+    /// </summary>
+    public string? Report { get; init; }
+
+    /// <summary>
     /// Ids of the messages whose body was cut by <c>message_max_chars</c>, so each can be asked
     /// for separately and in full (SPEC §11). Only the records the answer holds: one dropped
     /// whole was not cut, it is simply absent.

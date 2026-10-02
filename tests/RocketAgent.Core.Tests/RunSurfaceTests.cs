@@ -145,6 +145,63 @@ public sealed class RunSurfaceTests
     }
 
     /// <summary>
+    /// docs/bugs/27 — and it serves the report, which is the thing <c>get_run</c> is asked for.
+    /// Its own description promises «текст, который оставил классификатор или исполнитель», and
+    /// what came back was the same table line <c>list_runs</c> gives: for a failed run, the fact
+    /// that it failed without the reason.
+    ///
+    /// Measured 2 October: six runs failed in a row and the reasons — a tool that exited one
+    /// with an error, and a tool that was not on disk at all — had to be read out of SQLite by
+    /// hand.
+    /// </summary>
+    [Fact]
+    public async Task GetRunServesTheReportAndNotOnlyTheTableLine()
+    {
+        var world = Recorded();
+        var recorded = world.Runs.All().First();
+
+        var result = await Mcp(world).InvokeAsync(
+            "get_run",
+            new Dictionary<string, string?> { ["id"] = recorded.Id.ToString() });
+
+        Assert.Equal(recorded.Report, result.Report);
+    }
+
+    /// <summary>
+    /// And <c>list_runs</c> does not, which is the other half of the decision: a report is
+    /// unbounded text, and one per line is the answer docs/bugs/10 exists to prevent.
+    /// </summary>
+    [Fact]
+    public async Task ListRunsCarriesNoReports()
+    {
+        var result = await Mcp(Recorded()).InvokeAsync("list_runs", NoArguments);
+
+        Assert.Null(result.Report);
+    }
+
+    /// <summary>
+    /// A report longer than <c>output_max_chars</c> is cut, and the cut is visible. Silently
+    /// shortening it is what SPEC §10 refuses for a summary, for the same reason: an answer that
+    /// does not say it was shortened is a lie about completeness.
+    /// </summary>
+    [Fact]
+    public async Task AReportLongerThanTheCeilingIsCutAndSaysSo()
+    {
+        var world = Recorded();
+        var recorded = world.Runs.All().First();
+        world.Runs.Save(recorded with { Report = new string('я', world.Settings.OutputMaxChars + 500) });
+
+        var result = await Mcp(world).InvokeAsync(
+            "get_run",
+            new Dictionary<string, string?> { ["id"] = recorded.Id.ToString() });
+
+        Assert.EndsWith(OutputFormat.BodyCutMark, result.Report!, StringComparison.Ordinal);
+        Assert.Equal(
+            world.Settings.OutputMaxChars + OutputFormat.BodyCutMark.Length,
+            result.Report!.Length);
+    }
+
+    /// <summary>
     /// An unknown id comes back as a tool error and never as an empty success — SPEC §11 again:
     /// the agent cannot tell an empty answer from a refusal.
     /// </summary>

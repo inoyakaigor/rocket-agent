@@ -39,6 +39,9 @@ public sealed class FileLogSink : ILogSink, IDisposable
     /// <summary>The watcher logs from the loop and from the agent drain beside it (SPEC §9).</summary>
     private readonly object _gate = new();
 
+    /// <summary>The copy that goes to the window, on a thread of its own (docs/bugs/31).</summary>
+    private readonly ConsoleEcho _echo;
+
     private FileStream _file;
     private long _length;
 
@@ -47,11 +50,16 @@ public sealed class FileLogSink : ILogSink, IDisposable
     /// <paramref name="minimum"/> is the level below which a line is dropped;
     /// <paramref name="maxBytes"/> is the size the file is rolled over at.
     /// </summary>
-    public FileLogSink(string path, LogLevel minimum = LogLevel.Info, long maxBytes = MaxBytes)
+    public FileLogSink(
+        string path,
+        LogLevel minimum = LogLevel.Info,
+        long maxBytes = MaxBytes,
+        TextWriter? console = null)
     {
         _path = path;
         _minimum = minimum;
         _maxBytes = maxBytes;
+        _echo = new ConsoleEcho(console ?? Console.Error);
 
         var folder = Path.GetDirectoryName(path);
         if (!string.IsNullOrEmpty(folder))
@@ -104,20 +112,19 @@ public sealed class FileLogSink : ILogSink, IDisposable
         }
 
         // SPEC §2: the same line to stderr, so a watcher started by hand shows its work. Under a
-        // Scheduled Task there is no console and it goes nowhere, which is why there is no test
-        // for "is anybody watching" — the answer costs nothing when it is no.
-        try
-        {
-            Console.Error.Write(LineEncoding.GetString(line));
-        }
-        catch (IOException)
-        {
-            // No console to write to. A collector that stopped because nobody was reading its
-            // log would be the one outcome worse than an unread log.
-        }
+        // Scheduled Task there is no console and it goes nowhere, which costs nothing.
+        //
+        // Handed over rather than written here (docs/bugs/31): a console with QuickEdit on stops
+        // the writing process for as long as a selection is held, and this thread is the one
+        // collecting.
+        _echo.Write(LineEncoding.GetString(line));
     }
 
-    public void Dispose() => _file.Dispose();
+    public void Dispose()
+    {
+        _echo.Dispose();
+        _file.Dispose();
+    }
 
     private static FileStream Append(string path) =>
         new(path, FileMode.Append, FileAccess.Write, FileShare.Read);

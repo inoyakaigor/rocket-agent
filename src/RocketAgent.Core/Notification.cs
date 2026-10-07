@@ -58,6 +58,7 @@ public sealed record Notification
     {
         NotificationKind.Message => "Новое сообщение",
         NotificationKind.AgentDone => "Агент выполнил",
+        NotificationKind.AgentNoticed => "К сведению",
         NotificationKind.AgentWaitingUser => "Нужно ваше решение",
         NotificationKind.AgentFailed => "Агент не справился",
         _ => throw new ArgumentOutOfRangeException(nameof(Kind), Kind, "no toast title for this kind"),

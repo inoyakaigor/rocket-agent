@@ -38,6 +38,7 @@ public sealed record ToastPictures
     {
         NotificationKind.Message => IconPath,
         NotificationKind.AgentDone
+            or NotificationKind.AgentNoticed
             or NotificationKind.AgentWaitingUser
             or NotificationKind.AgentFailed => MascotPath,
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "no toast picture for this kind"),

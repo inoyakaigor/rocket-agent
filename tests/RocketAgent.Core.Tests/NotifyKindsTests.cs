@@ -75,7 +75,12 @@ public sealed class NotifyKindsTests
     public void WithoutTheKeyOnlyTheAgentKindsAreRaised()
     {
         Assert.Equal(
-            [NotificationKind.AgentDone, NotificationKind.AgentWaitingUser, NotificationKind.AgentFailed],
+            [
+                NotificationKind.AgentDone,
+                NotificationKind.AgentNoticed,
+                NotificationKind.AgentWaitingUser,
+                NotificationKind.AgentFailed,
+            ],
             new WatcherSettings().NotifyKinds);
     }
 
@@ -100,6 +105,7 @@ public sealed class NotifyKindsTests
     [Theory]
     [InlineData(NotificationKind.Message, "message")]
     [InlineData(NotificationKind.AgentDone, "agent_done")]
+    [InlineData(NotificationKind.AgentNoticed, "agent_noticed")]
     [InlineData(NotificationKind.AgentWaitingUser, "agent_waiting_user")]
     [InlineData(NotificationKind.AgentFailed, "agent_failed")]
     public void EveryKindHasAWordAndReadsBackAsItself(NotificationKind kind, string raw)

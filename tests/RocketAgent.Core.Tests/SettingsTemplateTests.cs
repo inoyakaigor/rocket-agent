@@ -112,7 +112,9 @@ public sealed class SettingsTemplateTests
             .Split('\n')
             .Single(line => line.TrimStart().StartsWith("notify_kinds", StringComparison.Ordinal));
 
-        Assert.Equal("notify_kinds = agent_done, agent_waiting_user, agent_failed", line.Trim());
+        Assert.Equal(
+            "notify_kinds = agent_done, agent_noticed, agent_waiting_user, agent_failed",
+            line.Trim());
     }
 
     /// <summary>The template as the installer writes it.</summary>

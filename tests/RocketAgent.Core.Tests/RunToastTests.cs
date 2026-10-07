@@ -77,17 +77,38 @@ public sealed class RunToastTests
     }
 
     /// <summary>
-    /// SPEC §10: <c>notify</c> runs no executor, and its toast is titled like the run that did.
-    /// The reader is told the agent is finished and what it has to say; which of the two modes
-    /// the category was written with is a difference he cannot act on, and a fifth title for it
-    /// would be one more line to read before the report.
+    /// SPEC §10: <c>notify</c> runs no executor at all, so its toast says so and does not borrow
+    /// the title of the run that did the work (docs/bugs/30).
+    ///
+    /// This test used to assert the opposite, on the argument that the difference is one the
+    /// reader cannot act on. Measured and wrong: four toasts in one day said «Агент выполнил»
+    /// over four <c>notice/notify</c> runs where nothing was carried out — and since
+    /// docs/bugs/22 left <c>execute</c> out of the default, every one of them is this case.
     /// </summary>
     [Fact]
-    public async Task ToastOfANotifyRunIsTitledLikeAnyOtherFinishedRun()
+    public async Task ToastOfANotifyRunDoesNotClaimWorkThatWasNotDone()
     {
         var world = await RunWithCategoryAsync("notice");
 
-        Assert.Equal("Агент выполнил", world.Notifications.Posted.Single().Title);
+        Assert.Equal(NotificationKind.AgentNoticed, world.Notifications.Posted.Single().Kind);
+        Assert.Equal("К сведению", world.Notifications.Posted.Single().Title);
+    }
+
+    /// <summary>
+    /// And the two are told apart by the mode and not by the status: both end <c>done</c>, which
+    /// is exactly why the status alone was not enough to pick a title.
+    /// </summary>
+    [Fact]
+    public async Task TheTwoFinishedKindsAreTheTwoModesAndNotTwoStatuses()
+    {
+        var executed = await RunWithCategoryAsync("action");
+        var noticed = await RunWithCategoryAsync("notice");
+
+        Assert.Equal(RunStatus.Done, executed.Runs.All().Single().Status);
+        Assert.Equal(RunStatus.Done, noticed.Runs.All().Single().Status);
+        Assert.NotEqual(
+            executed.Notifications.Posted.Single().Kind,
+            noticed.Notifications.Posted.Single().Kind);
     }
 
     /// <inheritdoc cref="ToastOfAFinishedExecuteRunSaysTheAgentDidTheWork"/>

@@ -16,6 +16,7 @@ public static class NotificationKinds
     [
         NotificationKind.Message,
         NotificationKind.AgentDone,
+        NotificationKind.AgentNoticed,
         NotificationKind.AgentWaitingUser,
         NotificationKind.AgentFailed,
     ];
@@ -25,6 +26,7 @@ public static class NotificationKinds
     {
         NotificationKind.Message => "message",
         NotificationKind.AgentDone => "agent_done",
+        NotificationKind.AgentNoticed => "agent_noticed",
         NotificationKind.AgentWaitingUser => "agent_waiting_user",
         NotificationKind.AgentFailed => "agent_failed",
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "no raw text for this kind"),
@@ -39,6 +41,9 @@ public static class NotificationKinds
                 return true;
             case "agent_done":
                 parsed = NotificationKind.AgentDone;
+                return true;
+            case "agent_noticed":
+                parsed = NotificationKind.AgentNoticed;
                 return true;
             case "agent_waiting_user":
                 parsed = NotificationKind.AgentWaitingUser;

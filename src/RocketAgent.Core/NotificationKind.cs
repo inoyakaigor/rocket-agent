@@ -19,11 +19,22 @@ public enum NotificationKind
     Message,
 
     /// <summary>
-    /// A finished run of SPEC §10 — <c>execute</c> did the work, <c>notify</c> had none to do
-    /// and both end <c>done</c>. Which of the two it was is a difference the reader cannot act
-    /// on, so they share a title.
+    /// A run of SPEC §10 that <b>did</b> the work — mode <c>execute</c>, ended <c>done</c>.
     /// </summary>
     AgentDone,
+
+    /// <summary>
+    /// A run that ended <c>done</c> having started no executor at all — mode <c>notify</c>
+    /// (SPEC §10; docs/bugs/30).
+    ///
+    /// It used to share a title with the one above, on the argument that «which of the two it
+    /// was is a difference the reader cannot act on». Measured and wrong: four toasts in one day
+    /// said «Агент выполнил» over four <c>notice/notify</c> runs, where the agent read the
+    /// message, named a category and stopped. The reader cannot act on the difference, but the
+    /// title claimed work that never happened — and since docs/bugs/22 left <c>execute</c> out of
+    /// the default, <em>every</em> such toast is this case.
+    /// </summary>
+    AgentNoticed,
 
     /// <summary>
     /// A run that ended <see cref="RunStatus.WaitingUser"/> — mode <c>ask</c> or a category

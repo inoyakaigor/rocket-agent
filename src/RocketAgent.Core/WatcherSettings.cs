@@ -97,6 +97,7 @@ public sealed record WatcherSettings
     public IReadOnlyList<NotificationKind> NotifyKinds { get; init; } =
     [
         NotificationKind.AgentDone,
+        NotificationKind.AgentNoticed,
         NotificationKind.AgentWaitingUser,
         NotificationKind.AgentFailed,
     ];

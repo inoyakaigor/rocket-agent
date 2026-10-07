@@ -480,7 +480,7 @@ public sealed class AgentPipeline : IAgentQueue
         {
             // SPEC §2: posted and not shown — the system tool is reached by the host beside the
             // loop, so a slow toast cannot hold up the run behind this one.
-            _notifier.Post(Notification.About(room, finished.Report, KindOf(finished.Status)));
+            _notifier.Post(Notification.About(room, finished.Report, KindOf(finished)));
         }
 
         return finished;
@@ -495,12 +495,25 @@ public sealed class AgentPipeline : IAgentQueue
     /// <see cref="RunStatus.Running"/> — are a refusal rather than a fifth title. Announcing
     /// one would mean a run was reported finished while it was still going.
     /// </summary>
-    private static NotificationKind KindOf(RunStatus status) => status switch
+    /// <summary>
+    /// Which toast a finished run raises. By the status, and for a finished one also by the mode
+    /// — because <c>done</c> covers two different things (docs/bugs/30): <c>execute</c> did the
+    /// work, and <c>notify</c> started no executor at all. «Агент выполнил» over the second is a
+    /// title claiming work that never happened.
+    /// </summary>
+    private static NotificationKind KindOf(AgentRun run) => run.Status switch
     {
+        RunStatus.Done when string.Equals(
+            run.Mode,
+            CategoryModes.ToRaw(CategoryMode.Notify),
+            StringComparison.Ordinal) => NotificationKind.AgentNoticed,
         RunStatus.Done => NotificationKind.AgentDone,
         RunStatus.WaitingUser => NotificationKind.AgentWaitingUser,
         RunStatus.Failed => NotificationKind.AgentFailed,
-        _ => throw new ArgumentOutOfRangeException(nameof(status), status, "an unfinished run raises no toast"),
+        _ => throw new ArgumentOutOfRangeException(
+            nameof(run),
+            run.Status,
+            "an unfinished run raises no toast"),
     };
 
     /// <summary>

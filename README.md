@@ -101,7 +101,7 @@ rocket-reader get_run --id 247
 ```ini
 experimental_auto_triage = false                              ; поднимает ли вотчер агентов сам
 auto_modes = digest, notify                                   ; что ему при этом позволено
-notify_kinds = agent_done, agent_waiting_user, agent_failed   ; какие тосты показывать
+notify_kinds = agent_done, agent_noticed, agent_waiting_user, agent_failed  ; какие тосты показывать
 ```
 
 `experimental_auto_triage` — главный выключатель: за ним всё, что тратит деньги,

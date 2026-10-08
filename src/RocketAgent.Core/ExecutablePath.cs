@@ -33,6 +33,32 @@ public static class ExecutablePath
     /// The same thing given the two variables outright — the seam a test uses, because the
     /// environment is process-wide and the suite runs in parallel.
     /// </summary>
+    /// <summary>
+    /// The same search, with the answer to «а она вообще есть» (docs/bugs/32). <c>false</c> means
+    /// nothing on <c>PATH</c> matched, and <paramref name="resolved"/> is then the name as it was
+    /// written — so a caller that only wants to start it can still do so, and one that wants to
+    /// say what is missing has something to name.
+    ///
+    /// Asked immediately before the start and never cached: a program installed a minute ago has
+    /// to work on the next run without restarting the watcher, which is exactly what the person
+    /// expects after reinstalling the thing the previous run complained about.
+    /// </summary>
+    public static bool TryResolve(string file, out string resolved)
+    {
+        resolved = Resolve(file);
+
+        // A path was already an answer and Resolve handed it straight back; whether that file is
+        // there is a question for the start itself, whose refusal names the path.
+        if (!ReferenceEquals(resolved, null) && !string.Equals(resolved, file, StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        return Path.IsPathRooted(file)
+            || file.Contains(Path.DirectorySeparatorChar)
+            || file.Contains(Path.AltDirectorySeparatorChar);
+    }
+
     public static string Resolve(string file, string? path, string? pathExtensions)
     {
         // A path is already an answer, and looking for it on PATH would be looking for the wrong

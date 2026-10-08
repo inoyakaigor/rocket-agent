@@ -338,7 +338,19 @@ public sealed class ProcessAgentRunner : IAgentRunner
 
         // SPEC §3: the command is written the way it is typed in a terminal, so the name is
         // resolved the way a shell resolves it — see ExecutablePath for what happens otherwise.
-        var program = ExecutablePath.Resolve(file);
+        //
+        // docs/bugs/32: asked before the start, so a missing program is a sentence rather than
+        // «An error occurred trying to start process 'cline' … Не удается найти указанный файл»,
+        // which says what failed and nothing about what to do. Asked on every run and never
+        // cached, so installing the program is enough and the watcher need not be restarted.
+        if (!ExecutablePath.TryResolve(file, out var program))
+        {
+            throw new InvalidOperationException(
+                $"программа '{file}' не найдена: на PATH её нет. Проверьте, что написано в "
+                + $"settings.ini в секции [agent] — команда там пишется так же, как в терминале "
+                + $"(«{command}»). Если программу надо поставить, поставьте: перезапускать вотчер "
+                + "не нужно, следующий прогон попробует снова");
+        }
 
         // SPEC §3: the prompt goes to stdin unless the command says where to put it. Measured on
         // a tool that documents piped stdin and does not see it: `cline --json` answered «JSON

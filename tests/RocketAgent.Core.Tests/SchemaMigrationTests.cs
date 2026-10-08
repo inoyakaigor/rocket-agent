@@ -150,6 +150,52 @@ public sealed class SchemaMigrationTests
     }
 
     /// <summary>A file written by a version 1 build, with one run already in it.</summary>
+    /// <summary>
+    /// docs/bugs/33 — a file already at the current shape whose stamp says otherwise.
+    ///
+    /// Measured 8 October on the live cache: a build published in August, still sitting in
+    /// bin\…\win-x64 and started by hand, stamped its own version 1 over the 2 a newer build had
+    /// written. The schema stayed migrated and the number went back, so the next start tried to
+    /// rename a column onto one that was already there and died with «duplicate column name:
+    /// queued_at» before it had opened anything.
+    /// </summary>
+    [Fact]
+    public void AFileWhoseStampWentBackwardsIsNotMigratedTwice()
+    {
+        using var temp = Legacy();
+
+        using (var first = SqliteCache.CreateForWatcher(temp.DatabasePath))
+        {
+        }
+
+        // What an older binary used to do on its way out.
+        temp.Execute("PRAGMA user_version = 1");
+
+        using var second = SqliteCache.CreateForWatcher(temp.DatabasePath);
+
+        Assert.Equal(CacheSchema.Version.ToString(), temp.Scalar("PRAGMA user_version"));
+    }
+
+    /// <summary>
+    /// And the stamp only ever goes forward, so the binary that caused the trouble cannot cause
+    /// it again: a file written by a newer build keeps its number.
+    /// </summary>
+    [Fact]
+    public void TheStampIsNeverLowered()
+    {
+        using var temp = new TempCacheFile();
+
+        using (var created = SqliteCache.CreateForWatcher(temp.DatabasePath))
+        {
+        }
+
+        temp.Execute($"PRAGMA user_version = {CacheSchema.Version + 1}");
+
+        using var again = SqliteCache.CreateForWatcher(temp.DatabasePath);
+
+        Assert.Equal((CacheSchema.Version + 1).ToString(), temp.Scalar("PRAGMA user_version"));
+    }
+
     private static TempCacheFile Legacy()
     {
         var temp = new TempCacheFile();

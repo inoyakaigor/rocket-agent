@@ -126,6 +126,20 @@ public static class CacheSchema
         tables.CommandText = Ddl;
         tables.ExecuteNonQuery();
 
+        // Forward only (docs/bugs/33). Migrate above refuses to downgrade a file a newer build
+        // wrote — and this line used to undo that refusal one statement later, stamping its own
+        // version over the newer one. An older binary left lying around then poisoned the file
+        // for every newer one: the schema stayed migrated, the stamp went back, and the next
+        // start tried to apply a migration that had already been applied.
+        //
+        // Measured 8 October on the live cache: a build published in August, still in
+        // bin\…\win-x64 and started by hand, had stamped 1 over a 2, and the current build died
+        // on «duplicate column name: queued_at».
+        if (ReadVersion(connection) >= Version)
+        {
+            return;
+        }
+
         // PRAGMA takes no parameter placeholder, so the value is interpolated — it is a compile
         // time constant of ours and never data from outside.
         using var stamp = connection.CreateCommand();
@@ -152,7 +166,11 @@ public static class CacheSchema
             return;
         }
 
-        if (version < 2)
+        // Asked of the file and not of the stamp (docs/bugs/33): a stamp can be wrong — an older
+        // build used to write its own version over a newer one — and a migration applied twice
+        // is a crash at startup, which is the worst place for one. The column is the fact; the
+        // number is a claim about it.
+        if (version < 2 && !HasColumn(connection, "agent_runs", "queued_at"))
         {
             Step(connection, ToVersion2);
         }
@@ -171,6 +189,30 @@ public static class CacheSchema
     }
 
     /// <summary>Reads the stamped version back, <c>0</c> on a database nobody stamped.</summary>
+    /// <summary>
+    /// Whether the table already has the column — the question that tells a migration which has
+    /// run from one which has not, when the stamp cannot be trusted (docs/bugs/33).
+    /// </summary>
+    private static bool HasColumn(SqliteConnection connection, string table, string column)
+    {
+        using var command = connection.CreateCommand();
+
+        // No placeholder in a PRAGMA, and both arguments are constants of ours.
+        command.CommandText = $"PRAGMA table_info({table})";
+
+        using var reader = command.ExecuteReader();
+
+        while (reader.Read())
+        {
+            if (string.Equals(reader.GetString(1), column, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public static int ReadVersion(SqliteConnection connection)
     {
         using var command = connection.CreateCommand();

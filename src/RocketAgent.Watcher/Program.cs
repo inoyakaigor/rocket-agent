@@ -23,6 +23,17 @@ public static class Program
     {
         Console.OutputEncoding = OutputEncoding;
 
+        // The first thing said, before the lock, the settings and the log — because until
+        // something is printed, a watcher started by hand is indistinguishable from one that did
+        // not start. Asked for by name after a start that showed nothing at all, which turned
+        // out to be a self-contained build published weeks earlier and still sitting in
+        // bin\…\win-x64.
+        //
+        // Which binary is running is the other half: rocket-reader has printed exactly this line
+        // since the day answering that question cost a day, because the MCP registration pointed
+        // at a build two days older than the fix being looked for.
+        Console.Error.WriteLine($"rocket-watcher {BuildVersion.Current} starting");
+
         var root = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
 
         // docs/bugs/23: before the log, and before everything else. Held by every start of this

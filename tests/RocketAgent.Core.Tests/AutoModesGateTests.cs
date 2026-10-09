@@ -78,6 +78,24 @@ public sealed class AutoModesGateTests
         Assert.Contains(Explanation, run.Report, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// And the explanation comes first, because the narrower of the two readers decides the
+    /// order: a toast shows about three lines, and with the rule in front every one of them went
+    /// to the same boilerplate while the sentence saying what the message was about got cut.
+    /// </summary>
+    [Fact]
+    public async Task TheExplanationComesBeforeTheRule()
+    {
+        var world = Gated(CategoryMode.Digest, CategoryMode.Notify);
+
+        var run = await RanAsync(world, "action");
+
+        Assert.StartsWith(Explanation, run.Report, StringComparison.Ordinal);
+        Assert.True(
+            run.Report!.IndexOf(Explanation, StringComparison.Ordinal)
+            < run.Report.IndexOf("auto_modes", StringComparison.Ordinal));
+    }
+
     /// <summary>An allowed mode is untouched by any of this and runs as it always did.</summary>
     [Fact]
     public async Task AnAllowedModeIsCarriedOutAsBefore()

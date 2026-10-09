@@ -419,9 +419,14 @@ public sealed class AgentPipeline : IAgentQueue
                 Finish(
                     run,
                     RunStatus.WaitingUser,
-                    $"режим '{mode}' не разрешён в [agent] auto_modes, поэтому ничего не "
-                    + $"запускалось. Классификатор назвал категорию '{category.Name}': "
-                    + verdict.Reason));
+                    // The classifier's own words first, the rule after (docs/bugs/22, amended).
+                    // A toast shows about three lines, and with the rule in front all three went
+                    // to boilerplate identical on every run, while the one sentence saying what
+                    // the message was about got cut. The report is read in two places and the
+                    // narrow one decides the order.
+                    $"{verdict.Reason}\n\n"
+                    + $"Категория '{category.Name}', режим '{mode}' не разрешён в "
+                    + "[agent] auto_modes — ничего не запускалось."));
         }
 
         if (category.Mode is CategoryMode.Notify or CategoryMode.Digest)

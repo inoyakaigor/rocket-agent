@@ -103,9 +103,16 @@ public sealed class ClassificationQueueTests
         Assert.Equal(RunStatus.Running, seen);
     }
 
-    /// <summary>SPEC §4: five statuses, each owed to a line of the task — no sixth.</summary>
+    /// <summary>
+    /// SPEC §4: six statuses, each owed to a line of the task — no seventh.
+    ///
+    /// Five of them are steps the client takes by itself. <c>closed</c> is the one it never
+    /// writes on its own (docs/bugs/34): it is a person saying the run needs nothing more, and
+    /// without it <c>waiting_user</c> only ever grows — measured at 33 waiting, 21 of them a
+    /// month old.
+    /// </summary>
     [Fact]
-    public void TheStatusesAreTheFiveOfTheSpecAndNoMore()
+    public void TheStatusesAreTheSixOfTheSpecAndNoMore()
     {
         Assert.Equal(
             new[]
@@ -115,6 +122,7 @@ public sealed class ClassificationQueueTests
                 RunStatus.Done,
                 RunStatus.Failed,
                 RunStatus.WaitingUser,
+                RunStatus.Closed,
             },
             Enum.GetValues<RunStatus>());
     }

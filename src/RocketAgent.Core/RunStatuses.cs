@@ -9,7 +9,7 @@ namespace RocketAgent.Core;
 /// </summary>
 public static class RunStatuses
 {
-    /// <summary>The five statuses of SPEC §4 and no sixth, so the mapping is total and explicit.</summary>
+    /// <summary>The six statuses of SPEC §4 and no seventh, so the mapping is total and explicit.</summary>
     public static string ToRaw(RunStatus status) => status switch
     {
         RunStatus.Pending => "pending",
@@ -17,6 +17,7 @@ public static class RunStatuses
         RunStatus.Done => "done",
         RunStatus.Failed => "failed",
         RunStatus.WaitingUser => "waiting_user",
+        RunStatus.Closed => "closed",
         _ => throw new ArgumentOutOfRangeException(nameof(status), status, "unknown run status"),
     };
 
@@ -38,6 +39,9 @@ public static class RunStatuses
                 return true;
             case "waiting_user":
                 parsed = RunStatus.WaitingUser;
+                return true;
+            case "closed":
+                parsed = RunStatus.Closed;
                 return true;
             default:
                 parsed = default;

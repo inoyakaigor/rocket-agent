@@ -223,6 +223,19 @@ public sealed class McpSurface
                 Argument("id", "Идентификатор упавшего прогона, как его отдаёт list_runs.", required: true),
             ],
         },
+        new McpToolDescriptor
+        {
+            Name = "close_run",
+            Description = "Пометить прогон разобранным: статус становится closed, и он перестаёт "
+                + "висеть в waiting_user. Это говорит человек, а не вотчер — например, когда дело "
+                + "уже сделано руками в самом чате. Отчёт сохраняется; note дописывается к нему "
+                + "отдельной строкой. Повторный вызов ничего не меняет.",
+            Arguments =
+            [
+                Argument("id", "Идентификатор прогона, как его отдаёт list_runs.", required: true),
+                Argument("note", "Чем дело кончилось, одной строкой. Необязательно.", required: false),
+            ],
+        },
     ];
 
     /// <summary>
@@ -277,6 +290,11 @@ public sealed class McpSurface
                 // starts by hand. It writes to our own agent_runs and nowhere else, so the
                 // read-only promise of §1 about Rocket.Chat is untouched.
                 "retry_run" => Requeued(_operations.RetryRun(Number(arguments, "id"))),
+
+                // SPEC §11.1: writes to our own agent_runs and nowhere else, like retry_run,
+                // so the read-only promise of §1 about Rocket.Chat is untouched.
+                "close_run" => Closed(
+                    _operations.CloseRun(Number(arguments, "id"), Optional(arguments, "note"))),
                 // SPEC §11.1: reachable only when the flag put it in the list above, so a call
                 // without the flag falls through to the refusal below — and _rooms cannot be
                 // null here, because the tool is not offered without it.
@@ -519,6 +537,14 @@ public sealed class McpSurface
     /// </summary>
     private static McpToolResult Requeued(RunRetryResult retried) =>
         new() { IsError = false, Line = retried.Line, RunList = [retried.Run] };
+
+    /// <summary>
+    /// <c>close_run</c>, the same two halves <c>retry_run</c> answers with: the line saying what
+    /// happened — closed now, or closed already — and the run itself, because both outcomes are
+    /// a success and only the line tells them apart (docs/bugs/34).
+    /// </summary>
+    private static McpToolResult Closed(RunCloseResult closed) =>
+        new() { IsError = false, Line = closed.Line, RunList = [closed.Run] };
 
     private static McpToolResult Fetched(string path) =>
         new() { IsError = false, FilePath = path };

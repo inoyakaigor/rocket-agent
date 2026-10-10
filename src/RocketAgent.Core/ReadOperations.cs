@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 
 namespace RocketAgent.Core;
@@ -155,6 +156,72 @@ public sealed class ReadOperations
     /// and never an empty answer.
     /// </summary>
     public AgentRun GetRun(long id) => Runs().Find(id) ?? throw new UnknownRunException(id);
+
+    /// <summary>
+    /// <c>close_run(id, note?)</c> — the human says this one needs nothing more (SPEC §11;
+    /// docs/bugs/34).
+    ///
+    /// Without it <c>waiting_user</c> only grows. A run lands there when the watcher has gone as
+    /// far as a background process can and a person has to take over; the person then takes over,
+    /// and nothing anywhere records that they did. Measured 10 October: 33 runs waiting, 21 of
+    /// them from September — two thirds of the pile was noise to read past every time.
+    ///
+    /// Its own status and not <c>done</c>: done means the executor finished the work, closed
+    /// means a person looked and there is nothing left. Often those are not even the same event —
+    /// the two runs that prompted this were already dealt with by hand in the chat itself, days
+    /// before anybody opened the list.
+    ///
+    /// The note is appended to the report under a line of its own, and never replaces it: the
+    /// classifier's words are what the row was for, and a person adding "уже сделал сам" is
+    /// adding to the record rather than correcting it.
+    ///
+    /// A run still <c>pending</c> or <c>running</c> is refused. The watcher is about to write
+    /// that row — closing it would be a decision taken about work nobody has seen yet, and the
+    /// row would be overwritten anyway.
+    /// </summary>
+    public RunCloseResult CloseRun(long id, string? note = null)
+    {
+        var runs = Runs();
+        var run = runs.Find(id) ?? throw new UnknownRunException(id);
+
+        if (run.Status is RunStatus.Pending or RunStatus.Running)
+        {
+            throw new InvalidOperationException(
+                $"прогон {id.ToString(CultureInfo.InvariantCulture)} ещё "
+                + $"{RunStatuses.ToRaw(run.Status)} — вотчер вот-вот его перепишет. "
+                + "Закрывать имеет смысл то, что уже закончилось");
+        }
+
+        if (run.Status is RunStatus.Closed)
+        {
+            return new RunCloseResult
+            {
+                Closed = false,
+                Run = Readable(run),
+                Line = $"прогон {id.ToString(CultureInfo.InvariantCulture)} уже закрыт — "
+                    + "ничего не менялось",
+            };
+        }
+
+        var was = RunStatuses.ToRaw(run.Status);
+
+        var closed = run with
+        {
+            Status = RunStatus.Closed,
+            Report = note is { Length: > 0 }
+                ? $"{run.Report}\n\n# закрыто человеком: {note.Trim()}"
+                : run.Report,
+        };
+
+        runs.Save(closed);
+
+        return new RunCloseResult
+        {
+            Closed = true,
+            Run = Readable(closed),
+            Line = $"прогон {id.ToString(CultureInfo.InvariantCulture)} закрыт (был {was})",
+        };
+    }
 
     /// <summary>
     /// <c>retry_run(id)</c> — a fallen run back into the queue (SPEC §11).

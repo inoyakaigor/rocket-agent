@@ -195,6 +195,8 @@ public sealed class CliSurface
                 Status(arguments, "status")), _settings),
             "get_run" => Reported(_operations.GetRun(Number(arguments, "id"))),
             "retry_run" => Requeued(_operations.RetryRun(Number(arguments, "id"))),
+            "close_run" => Closed(
+                _operations.CloseRun(Number(arguments, "id"), Optional(arguments, "note"))),
             _ => throw new InvalidOperationException($"command '{command}' is not served by this surface"),
         };
 
@@ -308,6 +310,14 @@ public sealed class CliSurface
     /// </summary>
     private string Requeued(RunRetryResult retried) =>
         $"{retried.Line}{Separator}{OutputFormat.Runs([retried.Run], _settings)}";
+
+    /// <summary>
+    /// <c>close_run</c>, shaped like <see cref="Requeued"/>: the line first, because it is the
+    /// answer to what was asked, and the table under it saying which run the answer is about
+    /// (SPEC §11; docs/bugs/34).
+    /// </summary>
+    private string Closed(RunCloseResult closed) =>
+        $"{closed.Line}{Separator}{OutputFormat.Runs([closed.Run], _settings)}";
 
     /// <summary>A blank line between the per-room transcripts of one search answer.</summary>
     private static readonly string Separator = new('\n', 2);

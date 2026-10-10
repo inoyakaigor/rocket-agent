@@ -14,7 +14,7 @@ namespace RocketAgent.Core.Tests;
 /// </summary>
 public sealed class RunSurfaceTests
 {
-    /// <summary>The nine operations of the SPEC §11 table — no tenth, and none missing.</summary>
+    /// <summary>The ten operations of the SPEC §11 table — no eleventh, and none missing.</summary>
     private static readonly string[] SpecOperations =
     [
         "list_rooms",
@@ -26,6 +26,7 @@ public sealed class RunSurfaceTests
         "list_runs",
         "get_run",
         "retry_run",
+        "close_run",
     ];
 
     [Fact]

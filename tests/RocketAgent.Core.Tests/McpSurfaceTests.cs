@@ -27,12 +27,13 @@ public sealed class McpSurfaceTests
         "list_runs",
         "get_run",
         "retry_run",
+        "close_run",
     ];
 
     /// <summary>
     /// The operations of §11 and nothing besides them — no more, so nothing crept onto the
     /// surface unnoticed, and in particular nothing that writes to Rocket.Chat or widens what
-    /// is downloaded from it: the only writer in the table is <c>retry_run</c>, and it writes a
+    /// is downloaded from it: the writers in the table are <c>retry_run</c> and <c>close_run</c>, and both write a
     /// row of our own <c>agent_runs</c>. "No fewer" is the same demand read through §11
     /// «объявленное обязано работать»: the list may only omit an operation the surface does not
     /// serve, so every name it leaves out is invoked here and has to come back unregistered.

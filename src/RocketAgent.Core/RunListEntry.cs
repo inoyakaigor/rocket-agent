@@ -47,4 +47,14 @@ public sealed record RunListEntry
 
     /// <summary>The first line of what was written — enough to recognise the message by.</summary>
     public string? Gist { get; init; }
+
+    /// <summary>
+    /// Where the message is, as a link into the web client (docs/bugs/35). Without it the person
+    /// reading the list has the room and the first line and has to go find the thing by hand —
+    /// which is what the list exists to save them.
+    ///
+    /// Null when the cache cannot say: a summary run over a room rather than a message, or a
+    /// room it never downloaded. Never a guess.
+    /// </summary>
+    public string? Link { get; init; }
 }

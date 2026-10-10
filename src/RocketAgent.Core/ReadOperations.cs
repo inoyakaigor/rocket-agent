@@ -137,6 +137,10 @@ public sealed class ReadOperations
             Room = room?.Fname ?? room?.Name,
             Author = message?.Author,
             Gist = FirstLine(message?.Text),
+
+            // docs/bugs/35: composed from the cache, so a person reading the list can open
+            // the message instead of going to look for it by room and first line.
+            Link = MessageLink.For(_server.BaseUrl, room, message?.Id),
         };
     }
 

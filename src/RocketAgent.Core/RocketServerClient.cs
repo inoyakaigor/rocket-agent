@@ -78,6 +78,9 @@ public sealed class RocketServerClient : IRocketServer
     public string UserId => _credentials.UserId;
 
     /// <inheritdoc />
+    public Uri BaseUrl => _credentials.BaseUrl;
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<TeamRef>> GetTeamsAsync(CancellationToken cancellationToken = default)
     {
         // SPEC §5, §12.21: count=0 means "every team in one answer". The endpoint needs no

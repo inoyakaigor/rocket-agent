@@ -15,6 +15,16 @@ public interface IRocketServer
     string UserId { get; }
 
     /// <summary>
+    /// Where that account lives — the <c>[server] url</c> of SPEC §3, and the only thing needed
+    /// to turn a cached message into an address a person can open (docs/bugs/35).
+    ///
+    /// It sits here for the reason <see cref="UserId"/> does: the readers and writers of the
+    /// cache hold the client and not the credentials, and a link composed anywhere else would be
+    /// composed twice, once per surface of SPEC §11.
+    /// </summary>
+    Uri BaseUrl { get; }
+
+    /// <summary>
     /// <c>GET /api/v1/rooms.get?updatedSince=</c> — watcher only (SPEC §5, §9). Both arrays of
     /// the answer are returned: what changed and what is gone, because the second one is the
     /// only signal that a room disappeared (SPEC §4). Elements with an unknown <c>t</c> come

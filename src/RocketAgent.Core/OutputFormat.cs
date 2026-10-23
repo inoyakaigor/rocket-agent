@@ -228,6 +228,13 @@ public static class OutputFormat
             metadata.Append("  reactions=").Append(reactions);
         }
 
+        // docs/bugs/37: the identifier get_file is called with. On the metadata line and not in
+        // the body, because it is a fact about the message rather than something somebody wrote.
+        if (message.Files is { } files)
+        {
+            metadata.Append("  files=").Append(files);
+        }
+
         var cut = message.Text is { } full && full.Length > maxChars;
         var body = cut ? message.Text![..maxChars] + BodyCutMark : message.Text;
 

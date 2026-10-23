@@ -62,6 +62,18 @@ public sealed record CachedMessage
     public string? Reactions => MessageReactions.Of(Raw);
 
     /// <summary>
+    /// The attachments of this message — identifier, name and size (docs/bugs/37).
+    /// <c>null</c> when it carries none.
+    ///
+    /// On the row for the reason <see cref="Reactions"/> gives, and here it decides whether an
+    /// operation works at all: <c>get_file</c> takes an attachment id, and until this field
+    /// existed nothing in a message said what that id was. Measured 23 October — an agent asked
+    /// for a screencast with the only id it had, the message's own, and was told the attachment
+    /// is not in the cache. It was in the cache, downloaded, under an id it had no way to learn.
+    /// </summary>
+    public string? Files => MessageFiles.Of(Raw);
+
+    /// <summary>
     /// What this message quotes — the author, the moment and the text of the message it forwards
     /// (docs/bugs/24). <c>null</c> when it quotes nothing.
     ///

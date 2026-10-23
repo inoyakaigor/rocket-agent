@@ -36,6 +36,22 @@ public static class Program
 
         var root = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
 
+        // docs/bugs/39: before the lock, because set-room has to work while the collector is
+        // up. The lock below is held by every start of this binary (docs/bugs/23), and that was
+        // decided when the only other commands were install and uninstall, which a person runs
+        // once. Room markup is not once: it is the whole of `rocket-triage`, it happens
+        // whenever a chat is created, and the collector running is the normal state — so the
+        // rule as written meant «stop the watcher to tell it what to collect».
+        //
+        // Nothing is given up by letting it through. The lock exists so there is one collector,
+        // and this is not one: it writes a row and exits. Two writers on the file are what WAL
+        // and busy_timeout are for (SPEC §1), and the log stays exclusive — this command says
+        // what it did on stderr, where the human who typed it is.
+        if (args.Length > 0 && string.Equals(args[0], SetRoomCommand.Name, StringComparison.Ordinal))
+        {
+            return Answer(MarkUpRoom(args, root));
+        }
+
         // docs/bugs/23: before the log, and before everything else. Held by every start of this
         // binary and not only by the collector, because the log is what the second process dies
         // on either way: FileLogSink opens watcher.log FileShare.Read, so a second writer — the
@@ -111,16 +127,14 @@ public static class Program
 
             // A word that is none of the three is refused rather than quietly taken for one of
             // them: a typo answered by the collector starting is a human who thinks he marked up
-            // a room (SPEC §11).
-            return Answer(
-                string.Equals(args[0], SetRoomCommand.Name, StringComparison.Ordinal)
-                    ? new SetRoomCommand(cache.Rooms, log).Run(args)
-                    : new WatcherCliResult
-                    {
-                        ExitCode = 1,
-                        Stderr = $"unknown command '{args[0]}' — {SetRoomCommand.Name}, "
-                            + $"{AutostartCommand.InstallName} or {AutostartCommand.UninstallName}",
-                    });
+            // a room (SPEC §11). set-room is answered above, before the lock (docs/bugs/39), so
+            // by here it can only be a word nobody knows.
+            return Answer(new WatcherCliResult
+            {
+                ExitCode = 1,
+                Stderr = $"unknown command '{args[0]}' — {SetRoomCommand.Name}, "
+                    + $"{AutostartCommand.InstallName} or {AutostartCommand.UninstallName}",
+            });
         }
         catch (CacheUnavailableException unavailable)
         {
@@ -148,6 +162,28 @@ public static class Program
             // the log line is for the human, the trace is for the next session.
             Console.Error.WriteLine(failure);
             return 1;
+        }
+    }
+
+    /// <summary>
+    /// <c>set-room</c>, run beside a collector that may well be up (docs/bugs/39).
+    ///
+    /// Opened the reader's way and not the watcher's: <see cref="SqliteCache.OpenForReader"/>
+    /// writes rows but never creates or migrates, and SPEC §1 gives schema ownership to the
+    /// collector alone. A cache that is not there, or one stamped by another build, comes back
+    /// as the line that names the version rather than as a file this command made up.
+    /// </summary>
+    private static WatcherCliResult MarkUpRoom(string[] args, string root)
+    {
+        try
+        {
+            using var cache = SqliteCache.OpenForReader(CachePaths.DatabaseFile(root));
+
+            return new SetRoomCommand(cache.Rooms, new ConsoleLogSink()).Run(args);
+        }
+        catch (CacheUnavailableException unavailable)
+        {
+            return new WatcherCliResult { ExitCode = 1, Stderr = unavailable.Message };
         }
     }
 

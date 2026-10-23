@@ -130,6 +130,25 @@ public static class Program
             Console.Error.WriteLine(unavailable.Message);
             return 1;
         }
+        catch (Exception failure)
+        {
+            // docs/bugs/38: the last line of the log, whatever kills the process. Everything
+            // above writes its refusals down; dying did not, and a watcher.log holding one
+            // «started» line per attempt and nothing after it reads exactly like a quiet day.
+            // Measured 23 October — nine days of that, and the only other evidence was the
+            // Scheduled Task's 0xE0434352.
+            //
+            // The type is named as well as the message: «unknown status 'closed' in agent_runs»
+            // says what happened, and which exception carried it says where to look.
+            log.Write(
+                LogLevel.Error,
+                $"watcher stopped by an unhandled {failure.GetType().Name}: {failure.Message}");
+
+            // The whole thing to stderr, where a console or a task's output can still take it:
+            // the log line is for the human, the trace is for the next session.
+            Console.Error.WriteLine(failure);
+            return 1;
+        }
     }
 
     /// <summary>
@@ -265,11 +284,9 @@ public static class Program
             LogLevel.Info,
             $"watcher {BuildVersion.Current} started, poll_seconds={settings.Watcher.PollSeconds}");
 
-        // SPEC §10: before the first tick. A run left at running by a process that died is
-        // invisible to every later question, and one sat that way for four days on the live
-        // cache before anybody noticed.
-        await agents.RecoverAsync(stop.Token);
-
+        // SPEC §10 recovery happens inside the loop now and not here (docs/bugs/38): awaited
+        // on this line it sat outside the loop's promise, and one unreadable row ended the
+        // process between the «started» line and the first tick.
         await new WatcherLoop(tick, agents, delay, settings.Watcher, log, toasts).RunAsync(stop.Token);
 
         log.Write(LogLevel.Info, "watcher stopped");

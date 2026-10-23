@@ -48,10 +48,11 @@ public sealed class WatcherLoop
     }
 
     /// <summary>
-    /// Ticks until the token is cancelled. A tick that throws is logged and the loop goes on:
-    /// one bad room, or one bad answer, may not take the watcher down until the next logon
-    /// (SPEC §9). Cancellation ends the loop between ticks and never in the middle of one —
-    /// a half-applied tick would leave watermarks ahead of the rows they describe.
+    /// Recovers abandoned runs once, then ticks until the token is cancelled. A step that
+    /// throws is logged and the loop goes on: one bad room, or one bad answer, may not take the
+    /// watcher down until the next logon (SPEC §9). Cancellation ends the loop between ticks and
+    /// never in the middle of one — a half-applied tick would leave watermarks ahead of the rows
+    /// they describe.
     /// </summary>
     public async Task RunAsync(CancellationToken cancellationToken = default)
     {
@@ -66,6 +67,29 @@ public sealed class WatcherLoop
         // tick and never inside it. A task of its own rather than a step of the drain above,
         // because a `claude -p` that takes ten minutes must not be what a toast waits for.
         Task? showing = null;
+
+        // SPEC §10: before the first tick, and inside this loop's promise rather than beside
+        // it. docs/bugs/38 — this step used to be awaited in the composition root, where a
+        // failure had nothing to catch it: one row of agent_runs this build could not read took
+        // the whole watcher down after the «started» line and before anything else, nine days
+        // running, and the log of each attempt was that one line and nothing after.
+        try
+        {
+            await _agents.RecoverAsync(cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (Exception failure)
+        {
+            // Tidying up after a crash is worth doing and never worth not starting for: the
+            // tick below collects, notices mentions and shows toasts whether or not a stale row
+            // was cleared.
+            _log.Write(
+                LogLevel.Error,
+                $"recovery of abandoned runs failed and was skipped: {failure.Message}");
+        }
 
         // SPEC §2: the first tick happens at start and not after the first pause. The watcher
         // comes up at logon, and a minute of silence there is a minute of the day missed.

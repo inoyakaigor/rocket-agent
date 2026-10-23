@@ -7,6 +7,14 @@ namespace RocketAgent.Core;
 /// </summary>
 public interface IAgentQueue
 {
+    /// <summary>
+    /// Runs left <see cref="RunStatus.Running"/> by a process that died, closed before the
+    /// queue is touched (SPEC §10). On the interface and not only on the pipeline because the
+    /// loop is what carries it out: done anywhere else it sits outside the promise that one bad
+    /// step is a line in the log rather than the end of the watcher (docs/bugs/38).
+    /// </summary>
+    Task RecoverAsync(CancellationToken cancellationToken = default);
+
     /// <summary>Every run still sitting in the queue, one after another.</summary>
     Task RunPendingAsync(CancellationToken cancellationToken = default);
 

@@ -17,6 +17,22 @@ internal sealed class StubAgentQueue : IAgentQueue
     /// <summary>What a pending drain waits for. Completed by default — no agent is slow.</summary>
     public Task Gate { get; set; } = Task.CompletedTask;
 
+    /// <summary>
+    /// What recovery throws, or <c>null</c> when it goes through. docs/bugs/38 — the live
+    /// failure was a status in <c>agent_runs</c> this build could not read, and the point is
+    /// that whatever it is, the watcher carries on ticking.
+    /// </summary>
+    public Exception? RecoveryFailure { get; set; }
+
+    public int RecoveryCalls { get; private set; }
+
+    public Task RecoverAsync(CancellationToken cancellationToken = default)
+    {
+        RecoveryCalls++;
+
+        return RecoveryFailure is null ? Task.CompletedTask : Task.FromException(RecoveryFailure);
+    }
+
     public async Task RunPendingAsync(CancellationToken cancellationToken = default)
     {
         Interlocked.Increment(ref _pendingCalls);

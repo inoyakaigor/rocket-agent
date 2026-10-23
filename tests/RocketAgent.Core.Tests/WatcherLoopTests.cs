@@ -60,6 +60,57 @@ public sealed class WatcherLoopTests
     }
 
     /// <summary>
+    /// docs/bugs/38 — recovery runs once, before the first tick, and from inside the loop.
+    /// Awaited in the composition root it sat outside every guard here.
+    /// </summary>
+    [Fact]
+    public async Task AbandonedRunsAreRecoveredOnceBeforeTicking()
+    {
+        var world = new LoopWorld();
+
+        await world.RunAsync();
+
+        Assert.Equal(1, world.Agents.RecoveryCalls);
+    }
+
+    /// <summary>
+    /// And a recovery that throws is a line in the log, not the end of the watcher. Measured
+    /// 23 October: one row of <c>agent_runs</c> written by a newer build — status
+    /// <c>closed</c> — ended the process after the «started» line for nine days running, and
+    /// nothing collected, nothing was noticed and no toast was shown in all that time.
+    /// </summary>
+    [Fact]
+    public async Task ARecoveryThatThrowsDoesNotStopTheWatcher()
+    {
+        var world = new LoopWorld();
+        world.Agents.RecoveryFailure =
+            new InvalidOperationException("unknown status 'closed' in agent_runs");
+
+        await world.RunAsync();
+
+        Assert.NotEqual(0, world.Tick.Started);
+    }
+
+    /// <summary>
+    /// With the reason said out loud. A watcher that swallowed this would be back to the defect
+    /// it was measured in: running, doing nothing, and indistinguishable from a quiet day.
+    /// </summary>
+    [Fact]
+    public async Task TheReasonRecoveryFailedIsLogged()
+    {
+        var world = new LoopWorld();
+        world.Agents.RecoveryFailure =
+            new InvalidOperationException("unknown status 'closed' in agent_runs");
+
+        await world.RunAsync();
+
+        Assert.Contains(
+            world.Log.Lines,
+            line => line.Level == LogLevel.Error
+                && line.Message.Contains("unknown status 'closed'", StringComparison.Ordinal));
+    }
+
+    /// <summary>
     /// And the second reason a run exists (SPEC §10): the digest period is checked per room
     /// inside the pipeline, so the host has to give it the chance every pass.
     /// </summary>

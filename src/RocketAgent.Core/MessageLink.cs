@@ -17,6 +17,20 @@ namespace RocketAgent.Core;
 /// human title beside it — measured, <c>name='dwkZ4oNwsAdrBcHqH'</c> with
 /// <c>fname='BF-10716 … Keycloak …'</c> — and only the first one is a path. For a direct room
 /// the name is the other person's username, which is what that path wants.
+///
+/// <para>A reply inside a thread gets <c>/thread/&lt;tmid&gt;</c> before the query
+/// (docs/bugs/40). Without it the address names the main timeline of the room, and a thread
+/// reply is not in the main timeline — the client opens the room and shows nothing, which is a
+/// link that looks right and does not work. Measured 29 October: four of eight rows of one
+/// <c>list_runs</c> table pointed at messages with a <c>tmid</c>.</para>
+///
+/// <code>
+/// c  thread reply -> /channel/p2_all/thread/wrZbWZbiTTHrieLxb?msg=mWzv5NuLKqiZH2jqL
+/// </code>
+///
+/// <para>Both halves are the server's own shape, counted on the live cache: 30 448 permalinks
+/// written by Rocket.Chat itself, 29 955 of them <c>?msg=</c> and 493 <c>/thread/</c>, and the
+/// two combined where a thread reply is meant.</para>
 /// </summary>
 public static class MessageLink
 {
@@ -25,18 +39,28 @@ public static class MessageLink
     /// a room it never downloaded, or one with no name. Null rather than a guessed address: a
     /// link that opens the wrong room is worse than a row without one, because it is acted on.
     /// </summary>
-    public static string? For(Uri? server, Room? room, string? messageId)
+    /// <param name="tmid">
+    /// The thread the message is a reply in, or <see langword="null"/> for one that sits in the
+    /// room itself. A thread root has no <c>tmid</c> of its own and wants none: it is in the
+    /// main timeline, which is where <c>?msg=</c> alone lands.
+    /// </param>
+    public static string? For(Uri? server, Room? room, string? messageId, string? tmid = null)
     {
         if (server is null || room is null || string.IsNullOrEmpty(room.Name) || string.IsNullOrEmpty(messageId))
         {
             return null;
         }
 
+        var thread = string.IsNullOrEmpty(tmid)
+            ? string.Empty
+            : $"/thread/{Uri.EscapeDataString(tmid)}";
+
         // AbsoluteUri and not ToString: ToString hands back the unescaped form, so a room name
         // with a space in it would come out as a link that breaks at the space.
         return new Uri(
                 server,
-                $"{Segment(room.Kind)}/{Uri.EscapeDataString(room.Name)}?msg={Uri.EscapeDataString(messageId)}")
+                $"{Segment(room.Kind)}/{Uri.EscapeDataString(room.Name)}{thread}"
+                + $"?msg={Uri.EscapeDataString(messageId)}")
             .AbsoluteUri;
     }
 

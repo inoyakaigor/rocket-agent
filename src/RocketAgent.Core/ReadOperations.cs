@@ -139,8 +139,10 @@ public sealed class ReadOperations
             Gist = FirstLine(message?.Text),
 
             // docs/bugs/35: composed from the cache, so a person reading the list can open
-            // the message instead of going to look for it by room and first line.
-            Link = MessageLink.For(_server.BaseUrl, room, message?.Id),
+            // the message instead of going to look for it by room and first line. docs/bugs/40:
+            // with the thread, when the message is a reply in one — the room's main timeline
+            // does not hold it, so the address without the thread opens on nothing.
+            Link = MessageLink.For(_server.BaseUrl, room, message?.Id, message?.Tmid),
         };
     }
 

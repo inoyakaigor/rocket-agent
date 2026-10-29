@@ -54,7 +54,7 @@ public sealed class FailurePolicy
         CancellationToken cancellationToken = default)
     {
         var kind = RocketFailure.Classify(failure);
-        _log.Write(LogLevel.Warning, $"room {roomId} tick failed as {kind}: {failure.Message}");
+        _log.Write(LogLevel.Warning, $"room {Describe(roomId)} tick failed as {kind}: {failure.Message}");
 
         switch (kind)
         {
@@ -92,8 +92,17 @@ public sealed class FailurePolicy
         }
 
         _rooms.Save(room with { Accessible = false });
-        _log.Write(LogLevel.Warning, $"room {roomId} marked inaccessible after {count} refusals in a row");
+        _log.Write(LogLevel.Warning, $"room {Describe(roomId)} marked inaccessible after {count} refusals in a row");
     }
+
+    /// <summary>
+    /// The room as a log line names it: the id, and after it the name the human knows
+    /// (SPEC §4, §12.18). The id alone is what every line here used to carry, and reading one
+    /// meant opening the database to find out which room the watcher had been knocking at.
+    /// A room the table does not know is named by its id — there is nothing else to say.
+    /// </summary>
+    private string Describe(string roomId) =>
+        _rooms.Find(roomId)?.DisplayName is { } name ? $"{roomId} ({name})" : roomId;
 
     /// <summary>
     /// SPEC §5: on <c>429</c> the pause is <c>Retry-After</c> when the server sent it, and the

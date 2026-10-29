@@ -15,6 +15,57 @@ public sealed class AccessRefusalTests
 
     private static RocketRequestFailed Forbidden() => new(403);
 
+    private static RocketRequestFailed RoomNotFound() => new(400, RocketFailure.RoomNotFound);
+
+    /// <summary>
+    /// docs/bugs/42: the room the server says it has never heard of. Three ticks of that and it
+    /// leaves the rotation, instead of costing a guaranteed-wrong request a minute forever.
+    /// </summary>
+    [Fact]
+    public async Task ThirdRoomNotFoundInARowClearsTheAccessibleFlag()
+    {
+        var world = new TestWorld();
+        world.AddRoom(RoomId);
+
+        await world.Failures.RoomFailedAsync(RoomId, RoomNotFound());
+        await world.Failures.RoomFailedAsync(RoomId, RoomNotFound());
+        await world.Failures.RoomFailedAsync(RoomId, RoomNotFound());
+
+        Assert.False(world.Rooms.Get(RoomId).Accessible);
+    }
+
+    /// <summary>
+    /// docs/bugs/42: and the line about it says which room that was. An identifier alone sends
+    /// the reader to the database to find out what he is looking at (SPEC §4, §12.18).
+    /// </summary>
+    [Fact]
+    public async Task FailureLineNamesTheRoom()
+    {
+        var world = new TestWorld();
+        world.AddRoom(RoomId, fname: "FT-1_MainUpdates");
+
+        await world.Failures.RoomFailedAsync(RoomId, RoomNotFound());
+
+        Assert.Contains(
+            world.Log.Messages,
+            m => m.Contains($"room {RoomId} (FT-1_MainUpdates) tick failed", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task LineAboutLosingAccessNamesTheRoom()
+    {
+        var world = new TestWorld();
+        world.AddRoom(RoomId, fname: "FT-1_MainUpdates");
+
+        await world.Failures.RoomFailedAsync(RoomId, Forbidden());
+        await world.Failures.RoomFailedAsync(RoomId, Forbidden());
+        await world.Failures.RoomFailedAsync(RoomId, Forbidden());
+
+        Assert.Contains(
+            world.Log.Messages,
+            m => m.Contains($"room {RoomId} (FT-1_MainUpdates) marked inaccessible", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task NotAllowedRaisesTheRoomsRefusalCount()
     {

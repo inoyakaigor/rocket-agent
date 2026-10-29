@@ -126,6 +126,18 @@ public sealed class FailureClassificationTests
         Assert.Equal(ServerFailureKind.AccessRefused, RocketFailure.Classify(failure));
     }
 
+    /// <summary>
+    /// docs/bugs/42: a room that is gone answers the same <c>400</c> as a room we are refused,
+    /// and the reaction has to be the same one — asking again every minute changes nothing.
+    /// </summary>
+    [Fact]
+    public void BadRequestWithRoomNotFoundIsARefusalOfAccess()
+    {
+        var failure = new RocketRequestFailed(400, RocketFailure.RoomNotFound);
+
+        Assert.Equal(ServerFailureKind.AccessRefused, RocketFailure.Classify(failure));
+    }
+
     [Fact]
     public void ForbiddenIsARefusalOfAccess()
     {

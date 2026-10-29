@@ -54,6 +54,83 @@ public sealed class RoomNamesTests
     }
 
     /// <summary>
+    /// docs/bugs/41 — a room's type is not fixed for its life, and the subscription carries the
+    /// current one in the same answer as the names.
+    ///
+    /// Measured on the live cache: <c>P2_FT_33_…_support</c> was addressed <c>/group/</c> by
+    /// the server through September and <c>/channel/</c> through October — somebody made it
+    /// public — while the row kept saying <c>p</c> because the kind was written once at first
+    /// sight and never again. The link built from it answered «Комната не найдена».
+    /// </summary>
+    [Fact]
+    public async Task ARoomThatChangedTypeIsBroughtInLine()
+    {
+        var world = new TestWorld();
+        world.Fake.RoomsGet = ServerJson.RoomsGet(
+            ServerJson.Room("room-support", "p", TestWorld.Now, name: "P2_FT_33_support"));
+
+        await world.Watcher.RunAsync();
+        Assert.Equal(RoomKind.PrivateGroup, world.Rooms.Find("room-support")!.Kind);
+
+        world.Fake.RoomsGet = ServerJson.RoomsGet();
+        world.Fake.Subscriptions = ServerJson.Subscriptions(
+            ServerJson.Subscription(
+                "room-support", "c", TestWorld.Now.AddMinutes(1), "P2_FT_33_support"));
+
+        await world.Watcher.RunAsync();
+
+        Assert.Equal(RoomKind.Channel, world.Rooms.Find("room-support")!.Kind);
+    }
+
+    /// <summary>
+    /// And the link follows, which is where the staleness was visible: a public channel is
+    /// <c>/channel/</c>, and <c>/group/</c> on the same name is a room the client cannot find.
+    /// </summary>
+    [Fact]
+    public async Task TheLinkFollowsTheNewType()
+    {
+        var world = new TestWorld();
+        world.Fake.RoomsGet = ServerJson.RoomsGet(
+            ServerJson.Room("room-support", "p", TestWorld.Now, name: "P2_FT_33_support"));
+
+        await world.Watcher.RunAsync();
+
+        world.Fake.RoomsGet = ServerJson.RoomsGet();
+        world.Fake.Subscriptions = ServerJson.Subscriptions(
+            ServerJson.Subscription(
+                "room-support", "c", TestWorld.Now.AddMinutes(1), "P2_FT_33_support"));
+
+        await world.Watcher.RunAsync();
+
+        Assert.Equal(
+            "https://workzone.chat/channel/P2_FT_33_support?msg=msg-1",
+            MessageLink.For(
+                new Uri("https://workzone.chat/"), world.Rooms.Find("room-support"), "msg-1"));
+    }
+
+    /// <summary>
+    /// A subscription whose <c>t</c> this build cannot read leaves the stored kind alone, the
+    /// same way an absent name does. Guessing would be worse than keeping what is known.
+    /// </summary>
+    [Fact]
+    public async Task AnUnknownTypeLeavesTheStoredKindAlone()
+    {
+        var world = new TestWorld();
+        world.Fake.RoomsGet = ServerJson.RoomsGet(
+            ServerJson.Room("room-crm", "p", TestWorld.Now, name: "CRM-Frontend"));
+
+        await world.Watcher.RunAsync();
+
+        world.Fake.RoomsGet = ServerJson.RoomsGet();
+        world.Fake.Subscriptions = ServerJson.Subscriptions(
+            ServerJson.Subscription("room-crm", "l", TestWorld.Now.AddMinutes(1), "CRM-Frontend"));
+
+        await world.Watcher.RunAsync();
+
+        Assert.Equal(RoomKind.PrivateGroup, world.Rooms.Find("room-crm")!.Kind);
+    }
+
+    /// <summary>
     /// A room the subscription delta has not spoken about keeps what <c>rooms.get</c> said. The
     /// two endpoints are not rivals: one is the source of change, the other of names.
     /// </summary>

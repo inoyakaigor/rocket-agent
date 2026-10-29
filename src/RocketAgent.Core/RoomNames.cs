@@ -69,13 +69,20 @@ public sealed class RoomNames
         var name = subscription.Name ?? room.Name;
         var fname = subscription.Fname ?? room.Fname;
 
+        // docs/bugs/41: and the kind, which was written once at first sight and never again. A
+        // room converted from private to public kept the letter it was born with, and the link
+        // built from it answered «Комната не найдена» — the one place a stale kind is visible,
+        // and not the only place it is wrong.
+        var kind = subscription.Kind ?? room.Kind;
+
         if (string.Equals(name, room.Name, StringComparison.Ordinal)
-            && string.Equals(fname, room.Fname, StringComparison.Ordinal))
+            && string.Equals(fname, room.Fname, StringComparison.Ordinal)
+            && kind == room.Kind)
         {
             return;
         }
 
-        _rooms.Save(room with { Name = name, Fname = fname });
+        _rooms.Save(room with { Name = name, Fname = fname, Kind = kind });
     }
 
     /// <summary>

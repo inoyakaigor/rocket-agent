@@ -290,6 +290,13 @@ public sealed class RocketServerClient : IRocketServer
         RoomId = element.GetProperty("rid").GetString()!,
         Name = ReadString(element, "name"),
         Fname = ReadString(element, "fname"),
+
+        // docs/bugs/41: the type travels in the same answer as the names, and it changes for
+        // the same reason they do — somebody edited the room. A letter this build does not know
+        // is null and leaves the stored kind alone, the way an absent name does.
+        Kind = ReadString(element, "t") is { } raw && RoomKinds.TryParse(raw, out var kind)
+            ? kind
+            : null,
         UpdatedAt = RocketTime.ParseIso(element.GetProperty("_updatedAt").GetString()!),
     };
 

@@ -492,16 +492,29 @@ public sealed class McpSurface
             Raw = string.Empty,
         };
 
+        // docs/bugs/44: this is the operation TruncatedMessageIds sends the caller to, so the
+        // ceiling here is the one on the whole answer and not message_max_chars. Cut by the
+        // latter, a message over 4000 characters could not be read in full by anything at all —
+        // the client named its id and then refused to hand it over, which is what cost the live
+        // session the end of an instruction it had been asked to follow.
+        var ceiling = _settings.OutputMaxChars;
+
         // SPEC §11: the freshness of the room the text came from, which for an answer out of a
-        // quote is deliberately not the room the link points at. No ceiling: one message whose
-        // body is already cut to message_max_chars cannot overrun the answer, and cutting the
-        // one record the operation exists to fetch would leave nothing to answer with.
+        // quote is deliberately not the room the link points at.
         //
         // docs/bugs/43: and the step that answered travels with it, because that is what says
         // whether the room on the record is the room the link points at or the room the quote
         // was published in. Without it the caller cannot tell the two apart and reads a quote
         // as a message it has already downloaded.
-        return Answer([Cut(message)], [resolved.Freshness], total: 1) with { From = resolved.From };
+        return Answer([CutTo(message, ceiling)], [resolved.Freshness], total: 1) with
+        {
+            From = resolved.From,
+
+            // By the same ceiling the body was cut by: Answer measures against
+            // message_max_chars, and an id listed here that resolve_message then hands over
+            // whole sends the caller back for a message it already has.
+            TruncatedMessageIds = IsCut(message, ceiling) ? [message.Id] : [],
+        };
     }
 
     /// <summary>
@@ -569,20 +582,30 @@ public sealed class McpSurface
         new() { IsError = true, ErrorMessage = message };
 
     /// <summary>
-    /// A body over <c>message_max_chars</c> is cut here too, and marked in the place it broke —
-    /// otherwise the id in <see cref="McpToolResult.TruncatedMessageIds"/> would name a message
-    /// the answer handed over whole (SPEC §11).
+    /// A body over the ceiling is cut here too, and marked in the place it broke — otherwise the
+    /// id in <see cref="McpToolResult.TruncatedMessageIds"/> would name a message the answer
+    /// handed over whole (SPEC §11).
+    ///
+    /// The ceiling is an argument because the two cases are different (docs/bugs/44):
+    /// <c>message_max_chars</c> keeps one long message from crowding a transcript out of many,
+    /// and an answer of one record has nothing to crowd out. There it is
+    /// <c>output_max_chars</c> — the bound of §11 on the whole answer, and the one that makes
+    /// "ask for it separately and in full" true.
     /// </summary>
-    private CachedMessage Cut(CachedMessage message) =>
-        IsCut(message)
-            ? message with { Text = message.Text![.._settings.MessageMaxChars] + OutputFormat.BodyCutMark }
+    private static CachedMessage CutTo(CachedMessage message, int ceiling) =>
+        IsCut(message, ceiling)
+            ? message with { Text = message.Text![..ceiling] + OutputFormat.BodyCutMark }
             : message;
 
-    private IReadOnlyList<string> CutIds(IReadOnlyList<CachedMessage> messages) =>
-        messages.Where(IsCut).Select(message => message.Id).ToList();
+    private CachedMessage Cut(CachedMessage message) => CutTo(message, _settings.MessageMaxChars);
 
-    private bool IsCut(CachedMessage message) =>
-        message.Text is { } text && text.Length > _settings.MessageMaxChars;
+    private IReadOnlyList<string> CutIds(IReadOnlyList<CachedMessage> messages) =>
+        messages.Where(message => IsCut(message, _settings.MessageMaxChars))
+            .Select(message => message.Id)
+            .ToList();
+
+    private static bool IsCut(CachedMessage message, int ceiling) =>
+        message.Text is { } text && text.Length > ceiling;
 
     private static string Required(IReadOnlyDictionary<string, string?> arguments, string name) =>
         Optional(arguments, name)

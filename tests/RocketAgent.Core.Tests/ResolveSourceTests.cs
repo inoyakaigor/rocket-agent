@@ -104,6 +104,99 @@ public sealed class ResolveSourceTests
         Assert.Contains("get_history", refusal.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// docs/bugs/44 — the operation <c>TruncatedMessageIds</c> sends the caller to hands the
+    /// message over in full. Cut by <c>message_max_chars</c>, a body over that ceiling could not
+    /// be read whole by anything at all: the client named the id and then refused to give it.
+    /// </summary>
+    [Fact]
+    public async Task AMessageOverMessageMaxCharsIsResolvedInFull()
+    {
+        var world = WorldWithALongMessage(length: 4496);
+
+        var result = await Resolve(world);
+
+        Assert.Equal(4496, result.Messages!.Single().Text!.Length);
+    }
+
+    /// <summary>And it is not named as cut, because it was not.</summary>
+    [Fact]
+    public async Task AMessageHandedOverInFullIsNotNamedAsCut()
+    {
+        var world = WorldWithALongMessage(length: 4496);
+
+        var result = await Resolve(world);
+
+        Assert.Empty(result.TruncatedMessageIds!);
+    }
+
+    /// <summary>
+    /// The ceiling is still there, one step up: the text comes off somebody else's server and
+    /// nothing on the row bounds its length. Measured on the live cache, 115910 messages: the
+    /// longest is 5898 characters and none reaches output_max_chars — the bound is a boundary
+    /// rather than an instrument.
+    /// </summary>
+    [Fact]
+    public async Task AMessageOverOutputMaxCharsIsStillCut()
+    {
+        var world = WorldWithALongMessage(length: 25_000);
+
+        var result = await Resolve(world);
+
+        Assert.StartsWith(
+            new string('т', world.Settings.OutputMaxChars),
+            result.Messages!.Single().Text,
+            StringComparison.Ordinal);
+
+        Assert.Equal(TargetId, Assert.Single(result.TruncatedMessageIds!));
+    }
+
+    /// <summary>
+    /// And the transcript still cuts by <c>message_max_chars</c>: there the records are many,
+    /// and one long body does crowd the others out (SPEC §11).
+    /// </summary>
+    [Fact]
+    public async Task TheTranscriptStillCutsByMessageMaxChars()
+    {
+        var world = WorldWithALongMessage(length: 4496);
+
+        var result = await new McpSurface(world.Operations, world.Settings).InvokeAsync(
+            "get_history",
+            new Dictionary<string, string?> { ["room"] = QuotingRoomId });
+
+        Assert.Equal(TargetId, Assert.Single(result.TruncatedMessageIds!));
+    }
+
+    /// <summary>
+    /// The CLI hands it over in full as well, and does not drop the one record it was called
+    /// for while fitting the answer to <c>output_max_chars</c> (docs/bugs/44).
+    /// </summary>
+    [Fact]
+    public async Task CliPrintsAMessageOverMessageMaxCharsInFull()
+    {
+        var world = WorldWithALongMessage(length: 4496);
+
+        var result = await new CliSurface(world.Operations, world.Settings)
+            .RunAsync(["resolve_message", "--url_or_id", TargetId]);
+
+        Assert.Contains(new string('т', 4496), result.Stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain(OutputFormat.BodyCutMark, result.Stdout, StringComparison.Ordinal);
+    }
+
+    /// <summary>A room holding one message of that length, and nothing else.</summary>
+    private static TestWorld WorldWithALongMessage(int length)
+    {
+        var world = new TestWorld();
+        world.AddRoom(QuotingRoomId, checkedAt: TestWorld.Now.AddSeconds(-1));
+        world.Messages.Upsert(CacheRows.Message(
+            TargetId,
+            roomId: QuotingRoomId,
+            ts: TestWorld.Now.AddMinutes(-3),
+            text: new string('т', length)));
+
+        return world;
+    }
+
     private static Task<McpToolResult> Resolve(TestWorld world) =>
         new McpSurface(world.Operations, world.Settings).InvokeAsync(
             "resolve_message",

@@ -328,7 +328,26 @@ public sealed class CliSurface
     /// </summary>
     private string Resolved(ResolvedMessage resolved) =>
         $"# ответ из {Source(resolved.From)}\n"
-        + OutputFormat.Transcript(Transcript(resolved), _settings).Text;
+        + OutputFormat.Transcript(
+                Transcript(resolved),
+
+                // docs/bugs/44: the body is cut by output_max_chars rather than by
+                // message_max_chars. The latter keeps one long message from crowding a
+                // transcript of many out, and there is nothing here to crowd out — while
+                // cutting by it left a message over 4000 characters unreadable in full by any
+                // operation at all, although TruncatedMessageIds sends the caller here for
+                // exactly that.
+                //
+                // And the record itself is never dropped: the answer is that one message, so
+                // the whole-answer ceiling is lifted and the header overshoots it by its own
+                // two lines. Dropping the record the operation exists to fetch would leave
+                // nothing to answer with.
+                _settings with
+                {
+                    MessageMaxChars = _settings.OutputMaxChars,
+                    OutputMaxChars = int.MaxValue,
+                })
+            .Text;
 
     /// <summary>The step of SPEC §7 in the words of the field it is read off.</summary>
     private static string Source(ResolvedFrom from) => from switch

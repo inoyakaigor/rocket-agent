@@ -81,6 +81,20 @@ public sealed record McpToolResult
     public string? Report { get; init; }
 
     /// <summary>
+    /// Which of the three steps of SPEC §7 answered <c>resolve_message</c>, and absent on every
+    /// other operation (docs/bugs/43).
+    ///
+    /// Without it an answer taken out of a quote is indistinguishable from a hit in the cache —
+    /// and the two say different things about <see cref="Messages"/>'s <c>RoomId</c>: on a quote
+    /// it is the room where the quote was published and deliberately not the room the link
+    /// points at. The live session read that as "the message is in SportStreamFront", called
+    /// <c>get_thread</c> on it, was told the root is not in the cache, and concluded that the
+    /// room the link points at could not be read at all — while <c>get_history</c> would have
+    /// opened it from the server.
+    /// </summary>
+    public ResolvedFrom? From { get; init; }
+
+    /// <summary>
     /// Ids of the messages whose body was cut by <c>message_max_chars</c>, so each can be asked
     /// for separately and in full (SPEC §11). Only the records the answer holds: one dropped
     /// whole was not cut, it is simply absent.

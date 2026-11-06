@@ -177,13 +177,10 @@ public sealed class CliSurface
                     Optional(arguments, "author"),
                     Mentions(arguments, "mentions"),
                     cancellationToken)),
-            "resolve_message" => OutputFormat
-                .Transcript(
-                    Resolved(await _operations.ResolveMessageAsync(
-                        Required(arguments, "url_or_id"),
-                        cancellationToken)),
-                    _settings)
-                .Text,
+            "resolve_message" => Resolved(
+                await _operations.ResolveMessageAsync(
+                    Required(arguments, "url_or_id"),
+                    cancellationToken)),
             // SPEC §8, §11: the answer is the path on disk, not the bytes — the caller opens it
             // from cache\files itself.
             "get_file" => await _operations.GetFileAsync(
@@ -323,11 +320,30 @@ public sealed class CliSurface
     private static readonly string Separator = new('\n', 2);
 
     /// <summary>
+    /// One resolved message, under a line naming the step of SPEC §7 that answered
+    /// (docs/bugs/43). The line comes first and is marked like the rest of the header, because
+    /// it is what says whether the room below is the room the link points at: on an answer out
+    /// of a quote it is the room where the quote was published, and nothing else on the screen
+    /// tells the two apart.
+    /// </summary>
+    private string Resolved(ResolvedMessage resolved) =>
+        $"# ответ из {Source(resolved.From)}\n"
+        + OutputFormat.Transcript(Transcript(resolved), _settings).Text;
+
+    /// <summary>The step of SPEC §7 in the words of the field it is read off.</summary>
+    private static string Source(ResolvedFrom from) => from switch
+    {
+        ResolvedFrom.Cache => "кэша",
+        ResolvedFrom.Quote => "цитаты — комната ниже та, где опубликована цитата",
+        _ => "одного запроса к серверу",
+    };
+
+    /// <summary>
     /// One resolved message as a room of one, carrying the freshness of the room the text came
     /// from — which for an answer out of a quote is deliberately not the room the link points
     /// at (SPEC §7, §11).
     /// </summary>
-    private static RoomTranscript Resolved(ResolvedMessage resolved) => new()
+    private static RoomTranscript Transcript(ResolvedMessage resolved) => new()
     {
         RoomId = resolved.RoomId,
         RoomName = resolved.Freshness.RoomName,

@@ -89,7 +89,16 @@ public sealed class McpSurface
                 + "границы гарантированного покрытия этой комнаты.",
             Arguments =
             [
-                Argument("room", "Идентификатор комнаты, как его отдаёт list_rooms.", required: true),
+                // docs/bugs/43: «как его отдаёт list_rooms» закрывало единственный путь к
+                // комнате, которой в кэше ещё нет — list_rooms ищет только по кэшу, и после
+                // пустого ответа агент считал комнату недоступной. Читающий путь поднимает
+                // такую комнату с сервера сам (docs/bugs/13), и теперь это написано там, где
+                // агент это читает.
+                Argument(
+                    "room",
+                    "Идентификатор или имя комнаты. Комнату, которой нет в list_rooms, "
+                    + "читатель поднимет с сервера сам — имя из ссылки на сообщение подходит.",
+                    required: true),
                 Argument(
                     "limit",
                     "Сколько последних сообщений вернуть. Для диапазона (from/to) не "
@@ -165,7 +174,9 @@ public sealed class McpSurface
             Description = "Сообщение Rocket.Chat по ссылке или идентификатору — когда человек "
                 + "прислал ссылку вида …/channel/<комната>?msg=<id> и спрашивает, что там. "
                 + "Работает и на недоступный чат: кэш, затем цитата, затем один запрос к "
-                + "серверу.",
+                + "серверу. Поле From говорит, что из трёх сработало; при From=quote RoomId "
+                + "в ответе — комната цитаты, а не та, куда ведёт ссылка: её читают через "
+                + "get_history по имени из ссылки.",
             Arguments =
             [
                 Argument("url_or_id", "Ссылка вида ?msg=… либо голый идентификатор.", required: true),
@@ -485,7 +496,12 @@ public sealed class McpSurface
         // quote is deliberately not the room the link points at. No ceiling: one message whose
         // body is already cut to message_max_chars cannot overrun the answer, and cutting the
         // one record the operation exists to fetch would leave nothing to answer with.
-        return Answer([Cut(message)], [resolved.Freshness], total: 1);
+        //
+        // docs/bugs/43: and the step that answered travels with it, because that is what says
+        // whether the room on the record is the room the link points at or the room the quote
+        // was published in. Without it the caller cannot tell the two apart and reads a quote
+        // as a message it has already downloaded.
+        return Answer([Cut(message)], [resolved.Freshness], total: 1) with { From = resolved.From };
     }
 
     /// <summary>

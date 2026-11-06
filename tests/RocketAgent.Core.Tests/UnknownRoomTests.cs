@@ -95,6 +95,24 @@ public sealed class UnknownRoomTests
         Assert.Null(world.Rooms.Find("room-omnichannel"));
     }
 
+    /// <summary>
+    /// And it is read although nobody has marked it up (docs/bugs/43). <c>depth</c> is the
+    /// watcher's policy for how much of the history to download in the background; the read path
+    /// does not consult it, and only <c>attention=ignore</c> stops a read. The live session
+    /// believed the opposite and asked a human to run <c>set-room</c> and wait for the watcher,
+    /// to read a thread one <c>get_history</c> away.
+    /// </summary>
+    [Fact]
+    public async Task ARoomNobodyHasMarkedUpIsStillRead()
+    {
+        var world = Listing();
+
+        var transcript = await world.Operations.GetHistoryAsync(RoomId, limit: 50);
+
+        Assert.Equal(RoomDepth.Unset, world.Rooms.Get(RoomId).Depth);
+        Assert.Equal(RoomId, transcript.RoomId);
+    }
+
     /// <summary>A server listing this one room, under a name a person would type.</summary>
     private static TestWorld Listing()
     {
